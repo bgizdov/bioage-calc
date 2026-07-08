@@ -97,6 +97,7 @@ def calculate_phenoage(chronological_age: float, biomarkers: Dict[str, float]) -
     inner_val = max(inner_val, 1e-15)
 
     phenoage = 141.50 + math.log(inner_val) / 0.09165
+    phenoage = max(phenoage, 0.0)
     age_acceleration = phenoage - chronological_age
 
     return {

@@ -134,13 +134,7 @@ def scan(directory):
     for g in sorted_dates:
         console.print(f"  [cyan]{g or 'Unknown'}[/cyan] — {len(groups[g])} PDF(s)")
 
-    pool = {}
-    for d in sorted(groups, key=lambda x: x or "0000", reverse=True):
-        for e in groups[d]:
-            for key, val in e["biomarkers"].items():
-                if key in handler_map and key not in pool:
-                    pool[key] = val
-
+    running_pool = {}
     for exam_date in sorted_dates:
         entries = groups[exam_date]
         if not exam_date:
@@ -153,10 +147,12 @@ def scan(directory):
             for key, val in e["biomarkers"].items():
                 if key in handler_map and key not in bm:
                     bm[key] = val
+                if key in handler_map:
+                    running_pool[key] = val
 
         for key in handler_map:
-            if key not in bm and key in pool:
-                bm[key] = pool[key]
+            if key not in bm and key in running_pool:
+                bm[key] = running_pool[key]
 
         console.print(f"[bold cyan]Biomarkers:[/bold cyan]")
         for key, val in bm.items():
@@ -279,6 +275,7 @@ def report():
             ac = "red" if current["age_acceleration"] > 0 else "green"
             sgn = "+" if current["age_acceleration"] > 0 else ""
             summary = Panel.fit(
+                f"Chronological Age: [bold]{today_age:.1f}[/bold]  "
                 f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold]  "
                 f"Accel: [{ac}]{sgn}{current['age_acceleration']:.1f}[/{ac}]  "
                 f"Mortality: {current['mortality_risk'] * 100:.1f}%",
@@ -294,15 +291,15 @@ def report():
     table = Table(
         title="PhenoAge Progression",
         header_style="bold magenta", border_style="dim",
+        expand=True,
     )
     table.add_column("Date", style="cyan")
-    table.add_column("Chrono Age", justify="right")
+    table.add_column("Chronological Age", justify="right")
     table.add_column("Pheno Age", justify="right")
     table.add_column("Accel", justify="right")
-    table.add_column("Mort.", justify="right")
     table.add_column("Bar", no_wrap=True)
 
-    def add_accel_row(t, label, chron, pheno, accel, mort):
+    def add_row(t, label, chron, pheno, accel):
         ac = "red" if accel > 0 else "green"
         as_ = "+" if accel > 0 else ""
         cb = bar(chron, max_val, "cyan")
@@ -311,27 +308,26 @@ def report():
             f"{chron:.1f}",
             f"{pheno:.1f}",
             f"[{ac}]{as_}{accel:.1f}[/{ac}]",
-            f"{mort * 100:.1f}%",
             f"{cb} [magenta]{pheno:.1f}[/magenta]",
         )
 
     if results:
         sorted_r = sorted(results, key=lambda x: x["exam_date"])
         for e in sorted_r:
-            add_accel_row(table, e["exam_date"], e["chronological_age_at_exam"],
-                          e["calculated_phenoage"], e["age_acceleration"], e["mortality_risk"])
+            add_row(table, e["exam_date"], e["chronological_age_at_exam"],
+                    e["calculated_phenoage"], e["age_acceleration"])
 
     if current:
-        add_accel_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
-                      current["age_acceleration"], current["mortality_risk"])
+        add_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
+                current["age_acceleration"])
 
     if future:
-        add_accel_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
-                      future["age_acceleration"], future["mortality_risk"])
+        add_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
+                future["age_acceleration"])
 
     if future20:
-        add_accel_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
-                      future20["age_acceleration"], future20["mortality_risk"])
+        add_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
+                future20["age_acceleration"])
 
     console.print(table)
     if death_age:
