@@ -1,0 +1,25 @@
+<div id="result">
+    <article>
+        <h3>Results for {{ exam_date }}</h3>
+        <p>Age at exam: <strong>{{ "%.2f"|format(chronological_age) }}</strong> years</p>
+        <table>
+            <tr><td>Phenotypic Age</td><td><strong>{{ "%.2f"|format(phenoage) }}</strong> years</td></tr>
+            <tr>
+                <td>Age Acceleration</td>
+                <td><strong class="{{ 'accel-positive' if age_acceleration > 0 else 'accel-negative' }}">
+                    {{ "%+.2f"|format(age_acceleration) }} years
+                </strong></td>
+            </tr>
+            <tr><td>10-Year Mortality Risk</td><td><strong>{{ "%.2f"|format(mortality_risk * 100) }}%</strong></td></tr>
+        </table>
+        <p>
+            Interpretation:
+            {% if age_acceleration < 0 %}
+            <span class="accel-negative">Younger biological profile than chronological age.</span>
+            {% else %}
+            <span class="accel-positive">Accelerated physiological aging detected.</span>
+            {% endif %}
+        </p>
+        <a href="/" role="button" class="secondary">Upload Another</a>
+    </article>
+</div>

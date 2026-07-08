@@ -1,0 +1,51 @@
+import pytest
+import os
+from fastapi.testclient import TestClient
+from web.app import app
+
+DB_PATH = "test_phenoage_web.db"
+
+@pytest.fixture(autouse=True)
+def setup_web_db():
+    import phenoage_calc.db as db_module
+    original_path = db_module.DB_PATH
+    db_module.DB_PATH = DB_PATH
+    if os.path.exists(DB_PATH):
+        os.remove(DB_PATH)
+    db_module.init_db()
+    yield
+    if os.path.exists(DB_PATH):
+        os.remove(DB_PATH)
+    db_module.DB_PATH = original_path
+
+client = TestClient(app)
+
+def test_home_page():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+
+def test_history_page_no_data():
+    response = client.get("/history")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+
+def test_history_page_with_data():
+    from phenoage_calc.db import save_result
+    bid = {"glucose": 90, "creatinine": 0.9, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
+           "mcv": 90, "rdw": 13, "albumin": 4.5, "crp": 1.0}
+    save_result("test.pdf", "2026-06-01", bid, 40.0, 42.5, 0.02, 2.5)
+    response = client.get("/history")
+    assert response.status_code == 200
+    assert "42.50" in response.text
+
+def test_upload_page(monkeypatch):
+    monkeypatch.setattr("web.app.parse_pdf_results", lambda x: {
+        "patient_name": "Test",
+        "exam_date": "2026-07-01",
+        "biomarkers": {"glucose": 5.5, "creatinine": 88.0, "alp": 70, "wbc": 5.5,
+                       "lymph_percent": 30, "mcv": 90, "rdw": 13},
+        "egn": "8405020143"
+    })
+    response = client.get("/")
+    assert response.status_code == 200

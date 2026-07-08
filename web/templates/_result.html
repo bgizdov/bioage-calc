@@ -1,0 +1,31 @@
+<div id="result">
+    <article>
+        <h3>Parsed: {{ patient_name }}</h3>
+        <p>Exam Date: <strong>{{ exam_date }}</strong></p>
+        {% if chronological_age %}
+        <p>Age at exam: <strong>{{ "%.2f"|format(chronological_age) }}</strong> years</p>
+        {% endif %}
+
+        <form hx-post="/calculate" hx-target="#result" hx-swap="outerHTML">
+            <input type="hidden" name="exam_date" value="{{ exam_date }}">
+            {% if not has_dob %}
+            <label for="dob_value">Date of Birth (YYYY-MM-DD)</label>
+            <input type="date" name="dob_value" required>
+            {% endif %}
+
+            <fieldset>
+                <legend>Biomarkers</legend>
+                <div class="grid">
+                    {% for key, label, default in biomarker_fields %}
+                    <label>
+                        {{ label }}
+                        <input type="number" name="{{ key }}" step="any"
+                               value="{{ parsed_biomarkers.get(key, default) }}" required>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <button type="submit">Calculate PhenoAge</button>
+        </form>
+    </article>
+</div>

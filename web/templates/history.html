@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% if current %}
+<article class="current-status">
+    <div class="label">Current PhenoAge (today)</div>
+    <div class="value {% if current.age_acceleration > 0 %}accel-positive{% else %}accel-negative{% endif %}">
+        {{ "%.2f"|format(current.phenoage) }} years
+    </div>
+    <div>
+        Acceleration:
+        <span class="{{ 'accel-positive' if current.age_acceleration > 0 else 'accel-negative' }}">
+            {{ "%+.2f"|format(current.age_acceleration) }} years
+        </span>
+        (10-yr mortality: {{ "%.2f"|format(current.mortality_risk * 100) }}%)
+    </div>
+    <small>Using today's age ({{ current.today_age }}y) + latest biomarkers</small>
+</article>
+{% endif %}
+
+<h2>History</h2>
+
+{% if results | length >= 2 %}
+<div class="chart-container">
+    <canvas id="trajectoryChart"></canvas>
+</div>
+{% endif %}
+
+{% if results %}
+<table>
+    <thead>
+        <tr>
+            <th>Exam Date</th>
+            <th>Chron. Age</th>
+            <th>PhenoAge</th>
+            <th>Acceleration</th>
+            <th>10-Yr Mortality</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in results %}
+        <tr>
+            <td>{{ r.exam_date }}</td>
+            <td>{{ "%.2f"|format(r.chronological_age_at_exam) }}</td>
+            <td>{{ "%.2f"|format(r.calculated_phenoage) }}</td>
+            <td class="{{ 'accel-positive' if r.age_acceleration > 0 else 'accel-negative' }}">
+                {{ "%+.2f"|format(r.age_acceleration) }}
+            </td>
+            <td>{{ "%.2f"|format(r.mortality_risk * 100) }}%</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No results yet. <a href="/">Upload a PDF</a> to get started.</p>
+{% endif %}
+
+{% if results | length >= 2 %}
+<script>
+const ctx = document.getElementById('trajectoryChart').getContext('2d');
+new Chart(ctx, {
+    type: 'line',
+    data: {
+        labels: [{% for r in results %}'{{ r.exam_date }}',{% endfor %}],
+        datasets: [{
+            label: 'PhenoAge',
+            data: [{% for r in results %}{{ "%.2f"|format(r.calculated_phenoage) }},{% endfor %}],
+            borderColor: 'rgb(220, 38, 38)',
+            backgroundColor: 'rgba(220, 38, 38, 0.1)',
+            fill: true,
+            tension: 0.3
+        }, {
+            label: 'Chron. Age',
+            data: [{% for r in results %}{{ "%.2f"|format(r.chronological_age_at_exam) }},{% endfor %}],
+            borderColor: 'rgb(59, 130, 246)',
+            borderDash: [5, 5],
+            tension: 0.3
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            title: { display: true, text: 'PhenoAge Trajectory' }
+        },
+        scales: {
+            y: { title: { display: true, text: 'Age (years)' } },
+            x: { title: { display: true, text: 'Exam Date' } }
+        }
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhenoAge Calculator</title>
+    <script src="https://unpkg.com/htmx.org@2.0.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        .accel-positive { color: var(--pico-color-red); }
+        .accel-negative { color: var(--pico-color-green); }
+        .current-status { text-align: center; padding: 1rem; }
+        .current-status .value { font-size: 2.5rem; font-weight: bold; }
+        .current-status .label { font-size: 0.9rem; opacity: 0.7; }
+        .chart-container { max-width: 800px; margin: 2rem auto; }
+        nav a.current { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <nav class="container-fluid">
+        <ul><li><strong>PhenoAge Calculator</strong></li></ul>
+        <ul>
+            <li><a href="/" class="{{ 'current' if request.url.path == '/' else '' }}">Upload</a></li>
+            <li><a href="/history" class="{{ 'current' if request.url.path == '/history' else '' }}">History</a></li>
+        </ul>
+    </nav>
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>
