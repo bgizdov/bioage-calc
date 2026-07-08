@@ -15,15 +15,17 @@
 
             <fieldset>
                 <legend>Biomarkers</legend>
-                <div class="grid">
-                    {% for key, label, default in biomarker_fields %}
+                {% set missing = [] %}
+                {% for key, label, default in biomarker_fields %}
+                    {% if key in parsed_biomarkers %}
+                    <input type="hidden" name="{{ key }}" value="{{ parsed_biomarkers[key] }}">
+                    {% else %}
                     <label>
                         {{ label }}
-                        <input type="number" name="{{ key }}" step="any"
-                               value="{{ parsed_biomarkers.get(key, default) }}" required>
+                        <input type="number" name="{{ key }}" step="any" value="{{ default }}" required>
                     </label>
-                    {% endfor %}
-                </div>
+                    {% endif %}
+                {% endfor %}
             </fieldset>
             <button type="submit">Calculate PhenoAge</button>
         </form>

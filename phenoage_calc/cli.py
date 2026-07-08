@@ -100,47 +100,32 @@ def scan(directory):
 
         biomarkers = {}
 
-        if "glucose" in pdf_biomarkers:
-            raw = pdf_biomarkers["glucose"]
-            biomarkers["glucose"] = convert_glucose_mmol_to_mgdl(raw)
-            console.print(f"  Glucose: {raw} mmol/L → {biomarkers['glucose']:.2f} mg/dL")
-        else:
-            biomarkers["glucose"] = FloatPrompt.ask("Enter Glucose (mg/dL)", default=90.0)
+        biomarker_handlers = {
+            "glucose": ("Glucose (mg/dL)", 90.0, lambda x: round(convert_glucose_mmol_to_mgdl(x), 2)),
+            "creatinine": ("Creatinine (mg/dL)", 0.9, lambda x: round(convert_creatinine_umol_to_mgdl(x), 3)),
+            "alp": ("ALP (U/L)", 70.0, None),
+            "wbc": ("WBC (10³/µL)", 5.5, None),
+            "lymph_percent": ("Lymphocyte %", 30.0, None),
+            "mcv": ("MCV (fL)", 90.0, None),
+            "rdw": ("RDW (%)", 13.0, None),
+            "albumin": ("Albumin (g/dL)", 4.5, None),
+            "crp": ("CRP (mg/L)", 1.0, None),
+        }
 
-        if "creatinine" in pdf_biomarkers:
-            raw = pdf_biomarkers["creatinine"]
-            biomarkers["creatinine"] = convert_creatinine_umol_to_mgdl(raw)
-            console.print(f"  Creatinine: {raw} µmol/L → {biomarkers['creatinine']:.3f} mg/dL")
-        else:
-            biomarkers["creatinine"] = FloatPrompt.ask("Enter Creatinine (mg/dL)", default=0.9)
+        for key, (label, default, converter) in biomarker_handlers.items():
+            if key in pdf_biomarkers:
+                raw = pdf_biomarkers[key]
+                biomarkers[key] = converter(raw) if converter else raw
+                console.print(f"  [dim]{label}: {biomarkers[key]}[/dim]")
+            else:
+                console.print(f"  [yellow]?[/yellow] {label} not found in PDF")
 
-        if "alp" in pdf_biomarkers:
-            biomarkers["alp"] = pdf_biomarkers["alp"]
-        else:
-            biomarkers["alp"] = FloatPrompt.ask("Enter ALP (U/L)", default=70.0)
-
-        if "wbc" in pdf_biomarkers:
-            biomarkers["wbc"] = pdf_biomarkers["wbc"]
-        else:
-            biomarkers["wbc"] = FloatPrompt.ask("Enter WBC (10³/µL)", default=5.5)
-
-        if "lymph_percent" in pdf_biomarkers:
-            biomarkers["lymph_percent"] = pdf_biomarkers["lymph_percent"]
-        else:
-            biomarkers["lymph_percent"] = FloatPrompt.ask("Enter Lymphocyte %", default=30.0)
-
-        if "mcv" in pdf_biomarkers:
-            biomarkers["mcv"] = pdf_biomarkers["mcv"]
-        else:
-            biomarkers["mcv"] = FloatPrompt.ask("Enter MCV (fL)", default=90.0)
-
-        if "rdw" in pdf_biomarkers:
-            biomarkers["rdw"] = pdf_biomarkers["rdw"]
-        else:
-            biomarkers["rdw"] = FloatPrompt.ask("Enter RDW (%)", default=13.0)
-
-        biomarkers["albumin"] = pdf_biomarkers.get("albumin") or FloatPrompt.ask("Enter Albumin (g/dL)", default=4.5)
-        biomarkers["crp"] = pdf_biomarkers.get("crp") or FloatPrompt.ask("Enter CRP (mg/L)", default=1.0)
+        missing = [key for key in biomarker_handlers if key not in biomarkers]
+        if missing:
+            console.print(f"\n[bold yellow]Enter missing values:[/bold yellow]")
+            for key in missing:
+                label, default, _ = biomarker_handlers[key]
+                biomarkers[key] = FloatPrompt.ask(f"  {label}", default=default)
 
         calc = phenoage_svc.calculate(chronological_age, biomarkers)
         phenoage = calc["phenoage"]
