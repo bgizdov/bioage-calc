@@ -5,7 +5,7 @@ from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTTextContainer
 
 def _detect_format(text: str) -> str:
-    if "GENICA LAB" in text or "Дата на раждане" in text:
+    if "GENICA LAB" in text:
         return "C"
     if "Examination dates" in text and "Lab. Number" in text:
         return "A"
@@ -108,6 +108,8 @@ def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
             'exam_date': exam_date,
             'biomarkers': biomarkers,
             'egn': egn,
+            'dob': None,
+            'age': None,
         }
     except Exception:
         return None
@@ -123,12 +125,15 @@ def _extract_from_format_b(pdf_path: str) -> Optional[Dict[str, Any]]:
         exam_date = None
         biomarkers = {}
 
-        for i, line in enumerate(lines):
-            ll = line.lower()
-            if not patient_name and i == 0:
-                name = re.sub(r'^\d{2}\.\d{2}\.\d{4}\s*', '', line)
-                if name:
-                    patient_name = name
+        exclude_keywords = ["резултат", "единици", "бележка", "дата", "изследвал"]
+        for i, line in enumerate(lines[:5]):
+            if not patient_name:
+                ll = line.lower()
+                if any(k in ll for k in exclude_keywords):
+                    continue
+                cleaned = re.sub(r'^\d{2}\.\d{2}\.\d{4}\s*', '', line)
+                if len(cleaned) > 10 and not re.match(r'^[\d\s\.\-:]+$', cleaned):
+                    patient_name = cleaned
             if not egn:
                 eg = re.search(r'ЕГН:\s*(\d{10})', line)
                 if eg:
@@ -160,6 +165,7 @@ def _extract_from_format_b(pdf_path: str) -> Optional[Dict[str, Any]]:
             'exam_date': exam_date,
             'biomarkers': biomarkers,
             'egn': egn,
+            'dob': None,
             'age': age,
         }
     except Exception:
@@ -219,7 +225,7 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
                         if 20 <= val <= 200:
                             biomarkers["alp"] = val
                             break
-            elif "hscrp" in ll or "високочувствителнен" in ll:
+            elif "hscrp" in ll or "високочувствителен" in ll:
                 for j in range(i + 1, min(i + 20, len(lines))):
                     if "mg/l" in lines[j].lower():
                         for k in range(max(i + 1, j - 3), j):
@@ -234,6 +240,7 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
             'patient_name': patient_name,
             'exam_date': exam_date,
             'biomarkers': biomarkers,
+            'egn': None,
             'dob': dob,
             'age': age,
         }
