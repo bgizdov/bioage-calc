@@ -1,4 +1,3 @@
-import math
 from phenoage_calc.calculator import calculate_phenoage, convert_glucose_mmol_to_mgdl, convert_creatinine_umol_to_mgdl
 
 def test_glucose_conversion():

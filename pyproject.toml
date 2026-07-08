@@ -21,6 +21,9 @@ phenoage = "phenoage_calc.cli:main"
 requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
+[project.optional-dependencies]
+dev = ["pytest-cov>=5.0.0"]
+
 [tool.setuptools.packages.find]
 include = ["phenoage_calc*", "services*"]
 

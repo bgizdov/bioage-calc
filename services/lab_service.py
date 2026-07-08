@@ -1,4 +1,4 @@
-from datetime import datetime, date
+from datetime import date
 from typing import Dict, Any, Optional, List
 from phenoage_calc.db import save_result, get_all, get_latest, get_setting, set_setting, check_file_processed
 

@@ -7,7 +7,7 @@ from rich.prompt import Prompt, FloatPrompt
 from rich.panel import Panel
 from rich.table import Table
 
-from phenoage_calc.db import init_db, check_file_processed, get_setting, set_setting
+from phenoage_calc.db import init_db, get_setting, set_setting
 from phenoage_calc.pdf_parser import parse_pdf_results
 from phenoage_calc.calculator import convert_glucose_mmol_to_mgdl, convert_creatinine_umol_to_mgdl, calculate_phenoage
 from services.lab_service import LabService
@@ -67,10 +67,6 @@ def scan(directory):
         file_name = os.path.basename(pdf_path)
         console.print(f"\n[bold magenta]==================================================")
         console.print(f"Processing: [bold white]{file_name}[/bold white]")
-
-        if check_file_processed(file_name):
-            console.print(f"[yellow]Skipping '{file_name}' — Already processed.[/yellow]")
-            continue
 
         results = parse_pdf_results(pdf_path)
         if not results:

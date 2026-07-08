@@ -14,7 +14,6 @@ def _detect_format(text: str) -> str:
     return "A"
 
 def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
-    from pdfminer.layout import LTTextContainer
     try:
         pages_reconstructed = []
         for page_layout in extract_pages(pdf_path):
