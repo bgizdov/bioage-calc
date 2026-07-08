@@ -39,13 +39,14 @@ def test_history_page_with_data():
     assert response.status_code == 200
     assert "42.50" in response.text
 
-def test_upload_page(monkeypatch):
+def test_upload_pdf(monkeypatch):
     monkeypatch.setattr("web.app.parse_pdf_results", lambda x: {
-        "patient_name": "Test",
+        "patient_name": "Test Patient",
         "exam_date": "2026-07-01",
         "biomarkers": {"glucose": 5.5, "creatinine": 88.0, "alp": 70, "wbc": 5.5,
                        "lymph_percent": 30, "mcv": 90, "rdw": 13},
         "egn": "8405020143"
     })
-    response = client.get("/")
+    response = client.post("/upload", files={"file": ("test.pdf", b"%PDF-1.4 fake content", "application/pdf")})
     assert response.status_code == 200
+    assert "Test Patient" in response.text

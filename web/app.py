@@ -4,15 +4,19 @@ from datetime import datetime, date
 from fastapi import FastAPI, Request, UploadFile, File, Form
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
+from contextlib import asynccontextmanager
 
 from phenoage_calc.db import init_db, get_setting, set_setting
 from phenoage_calc.pdf_parser import parse_pdf_results
-from phenoage_calc.calculator import convert_glucose_mmol_to_mgdl, convert_creatinine_umol_to_mgdl, calculate_phenoage
 from services.lab_service import LabService
 from services.phenoage_service import PhenoAgeService
 
-app = FastAPI(title="PhenoAge Calculator")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="PhenoAge Calculator", lifespan=lifespan)
 templates = Jinja2Templates(directory="web/templates")
 
 lab_service = LabService()
@@ -29,10 +33,6 @@ BIOMARKER_FIELDS = [
     ("alp", "ALP (U/L)", 70.0),
     ("wbc", "WBC (10³/µL)", 5.5),
 ]
-
-@app.on_event("startup")
-def startup():
-    init_db()
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
@@ -103,7 +103,7 @@ async def calculate_result(
             date.fromisoformat(dob)
             set_setting("date_of_birth", dob)
         except ValueError:
-            pass
+            return HTMLResponse("<div class='error'>Invalid date format. Use YYYY-MM-DD.</div>", status_code=400)
 
     if not dob:
         return HTMLResponse("<div class='error'>Date of birth is required.</div>", status_code=400)
