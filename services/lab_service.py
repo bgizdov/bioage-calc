@@ -58,14 +58,9 @@ class LabService:
         birth = date.fromisoformat(dob)
         target = date.fromisoformat(target_date)
         years = target.year - birth.year
-        birthday_this_year = birth.replace(year=target.year)
-        if target < birthday_this_year:
+        if (target.month, target.day) < (birth.month, birth.day):
             years -= 1
-        if years > 0:
-            next_birthday = birthday_this_year.replace(year=target.year + 1) if target < birthday_this_year else birthday_this_year
-            prev_birthday = birthday_this_year.replace(year=target.year - 1) if target < birthday_this_year else birthday_this_year.replace(year=birth.year + years)
-            delta_full = (next_birthday - prev_birthday).days
-            delta_elapsed = (target - prev_birthday).days
-            if delta_full > 0:
-                years += delta_elapsed / delta_full
-        return round(years, 4)
+        last_birthday = birth.replace(year=target.year if (target.month, target.day) >= (birth.month, birth.day) else target.year - 1)
+        next_birthday = last_birthday.replace(year=last_birthday.year + 1)
+        fraction = (target - last_birthday).days / (next_birthday - last_birthday).days
+        return round(years + fraction, 4)
