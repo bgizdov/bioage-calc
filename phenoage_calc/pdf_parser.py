@@ -1,22 +1,22 @@
 import re
 import os
 from typing import Dict, Any, Optional
-from pdfminer.high_level import extract_pages
+from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTTextContainer
 
-def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
-    """
-    Parses lab results PDF using coordinate-based layout reconstruction.
-    Returns:
-        A dict with keys: 'patient_name', 'exam_date', 'biomarkers' (dict of found values).
-        Or None if the file could not be parsed.
-    """
-    if not os.path.exists(pdf_path):
-        return None
+def _detect_format(text: str) -> str:
+    if "GENICA LAB" in text or "Дата на раждане" in text:
+        return "C"
+    if "Examination dates" in text and "Lab. Number" in text:
+        return "A"
+    if "JOYSTICK" in text or "Високочувствителен CRP" in text:
+        return "B"
+    return "A"
 
+def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
+    from pdfminer.layout import LTTextContainer
     try:
         pages_reconstructed = []
-        
         for page_layout in extract_pages(pdf_path):
             elements = []
             for element in page_layout:
@@ -26,18 +26,13 @@ def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
                         if text:
                             elements.append({
                                 'text': text,
-                                'x0': text_line.x0,
-                                'y0': text_line.y0,
-                                'x1': text_line.x1,
-                                'y1': text_line.y1
+                                'x0': text_line.x0, 'y0': text_line.y0,
+                                'x1': text_line.x1, 'y1': text_line.y1
                             })
-            
-            # Group by y-coordinate (tolerance of 5 points)
             elements.sort(key=lambda e: e['y0'], reverse=True)
             lines = []
             current_line = []
             last_y0 = None
-            
             for el in elements:
                 if last_y0 is None:
                     current_line.append(el)
@@ -52,54 +47,50 @@ def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
             if current_line:
                 current_line.sort(key=lambda e: e['x0'])
                 lines.append(current_line)
-                
             pages_reconstructed.append(lines)
-            
+
         patient_name = None
         exam_date = None
+        egn = None
         biomarkers = {}
-        
-        # Analyte mapping configurations
+
         mapping = {
-            'glucose': ['glucose', 'глюкоза', 'fasting glucose', 'fasting_glucose'],
+            'glucose': ['glucose', 'глюкоза'],
             'creatinine': ['creatinine', 'креатинин'],
-            'alp': ['af', 'alp', 'alkaline phosphatase', 'alkalinephosphatase', 'алкална фосфатаза', 'алкалнафосфатаза'],
-            'wbc': ['wbc', 'wbc count', 'white blood cell', 'white blood cells', 'левкоцити'],
-            'lymph_percent': ['lymph%', 'lymph %', 'lymphocyte %', 'lymphocytes %', 'лимфоцити%', 'лимфоцити %'],
-            'mcv': ['mcv', 'среден обем на еритроцитите', 'среден обем'],
-            'rdw': ['rdw-cv', 'rdw_cv', 'rdw', 'ширина на еритроцитното разпределение']
+            'alp': ['af', 'alp', 'alkaline phosphatase', 'алкална фосфатаза'],
+            'wbc': ['wbc', 'white blood cell', 'левкоцити'],
+            'lymph_percent': ['lymph%', 'lymph %', 'lymphocyte %', 'лимфоцити%'],
+            'mcv': ['mcv', 'среден обем на еритроцитите'],
+            'rdw': ['rdw-cv', 'rdw_cv', 'rdw', 'ширина на еритроцитното разпределение'],
+            'crp': ['crp'],
         }
-        
+
         for lines in pages_reconstructed:
             for line in lines:
                 line_str = " ".join([e['text'] for e in line])
-                
-                # Extract patient name
-                if not patient_name and "patient:" in line_str.lower():
+                ll = line_str.lower()
+
+                if not patient_name and "patient:" in ll:
                     for el in line:
                         if "patient:" in el['text'].lower():
                             parts = el['text'].split(":", 1)
                             if len(parts) > 1 and parts[1].strip():
                                 patient_name = parts[1].strip()
                                 break
-                    if not patient_name:
-                        parts = line_str.split(":", 1)
-                        if len(parts) > 1:
-                            patient_name = parts[1].strip()
-                            
-                # Extract exam date
-                if not exam_date and any(keyword in line_str.lower() for keyword in ["examination date", "examination dates", "lab. number"]):
-                    date_match = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', line_str)
-                    if date_match:
-                        day, month, year = date_match.groups()
+
+                if not exam_date:
+                    dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', line_str)
+                    if dt and any(k in ll for k in ["examination date", "examination dates", "lab. number"]):
+                        day, month, year = dt.groups()
                         exam_date = f"{year}-{month}-{day}"
-                
-                # Extract biomarkers from rows
+
+                if not egn:
+                    eg = re.search(r'Personal No:\s*(\d{10})', line_str)
+                    if eg:
+                        egn = eg.group(1)
+
                 if len(line) >= 2:
-                    first_text = line[0]['text'].strip().lower()
-                    # Remove leading bullet points/dashes/spaces
-                    first_text = re.sub(r'^[\s\-\•\*\-\xa0]+', '', first_text)
-                    
+                    first_text = re.sub(r'^[\s\-\•\*\-\xa0]+', '', line[0]['text'].strip().lower())
                     for key, patterns in mapping.items():
                         if key in biomarkers:
                             continue
@@ -111,11 +102,155 @@ def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
                                     biomarkers[key] = float(val_match.group(0))
                                 except ValueError:
                                     pass
-                                    
+
         return {
             'patient_name': patient_name,
             'exam_date': exam_date,
-            'biomarkers': biomarkers
+            'biomarkers': biomarkers,
+            'egn': egn,
         }
+    except Exception:
+        return None
+
+def _extract_from_format_b(pdf_path: str) -> Optional[Dict[str, Any]]:
+    try:
+        text = extract_text(pdf_path)
+        lines = [l.strip() for l in text.split('\n') if l.strip()]
+
+        patient_name = None
+        egn = None
+        age = None
+        exam_date = None
+        biomarkers = {}
+
+        for i, line in enumerate(lines):
+            ll = line.lower()
+            if not patient_name and i == 0:
+                name = re.sub(r'^\d{2}\.\d{2}\.\d{4}\s*', '', line)
+                if name:
+                    patient_name = name
+            if not egn:
+                eg = re.search(r'ЕГН:\s*(\d{10})', line)
+                if eg:
+                    egn = eg.group(1)
+            if not age:
+                ag = re.search(r'Год:\s*(\d+)', line)
+                if ag:
+                    age = int(ag.group(1))
+            if not exam_date:
+                dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', line)
+                if dt and i < 3:
+                    d, m, y = dt.groups()
+                    exam_date = f"{y}-{m}-{d}"
+
+        for i, line in enumerate(lines):
+            ll = line.lower()
+            if any(k in ll for k in ["високочувствителен crp", "hs crp", "hscrp", "crp (hs"]):
+                for j in range(i + 1, min(i + 15, len(lines))):
+                    if "mg/l" in lines[j].lower():
+                        for k in range(max(i + 1, j - 3), j):
+                            raw = lines[k].replace('\u25bc', '').replace('\u25b2', '').strip()
+                            if re.match(r'^\d+(\.\d+)?$', raw):
+                                biomarkers["crp"] = float(raw)
+                                break
+                        break
+
+        return {
+            'patient_name': patient_name,
+            'exam_date': exam_date,
+            'biomarkers': biomarkers,
+            'egn': egn,
+            'age': age,
+        }
+    except Exception:
+        return None
+
+def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
+    try:
+        text = extract_text(pdf_path)
+        lines = [l.strip() for l in text.split('\n') if l.strip()]
+
+        patient_name = None
+        exam_date = None
+        dob = None
+        age = None
+        biomarkers = {}
+
+        for i, line in enumerate(lines):
+            ll = line.lower()
+            if not patient_name and ll == "пациент" and i + 1 < len(lines):
+                patient_name = lines[i + 1]
+            if not exam_date:
+                dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', line)
+                if dt and "дата на резултат" in ll:
+                    d, m, y = dt.groups()
+                    exam_date = f"{y}-{m}-{d}"
+            if not dob:
+                dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', line)
+                if dt and "дата на раждане" in ll:
+                    d, m, y = dt.groups()
+                    dob = f"{y}-{m}-{d}"
+            if not age:
+                if "възраст" in ll and i + 1 < len(lines):
+                    ag = re.search(r'(\d+)', lines[i + 1])
+                    if ag:
+                        age = int(ag.group(1))
+
+        for i, line in enumerate(lines):
+            ll = line.lower()
+            if "глюкоза" in ll and "glucose" in ll:
+                for j in range(i + 1, min(i + 20, len(lines))):
+                    if re.match(r'^\d+(\.\d+)?$', lines[j]):
+                        val = float(lines[j])
+                        if 3 <= val <= 10:
+                            biomarkers["glucose"] = round(val * 18.0182, 2)
+                            break
+            elif "албумин" in ll and "albumin" in ll:
+                for j in range(i + 1, min(i + 20, len(lines))):
+                    if re.match(r'^\d+(\.\d+)?$', lines[j]):
+                        val = float(lines[j])
+                        if 20 <= val <= 60:
+                            biomarkers["albumin"] = round(val / 10, 2)
+                            break
+            elif "алкална фосфатаза" in ll:
+                for j in range(i + 1, min(i + 20, len(lines))):
+                    if re.match(r'^\d+(\.\d+)?$', lines[j]):
+                        val = float(lines[j])
+                        if 20 <= val <= 200:
+                            biomarkers["alp"] = val
+                            break
+            elif "hscrp" in ll or "високочувствителнен" in ll:
+                for j in range(i + 1, min(i + 20, len(lines))):
+                    if "mg/l" in lines[j].lower():
+                        for k in range(max(i + 1, j - 3), j):
+                            if re.match(r'^\d+(\.\d+)?$', lines[k]):
+                                val = float(lines[k])
+                                if 0 < val <= 20:
+                                    biomarkers["crp"] = val
+                                    break
+                        break
+
+        return {
+            'patient_name': patient_name,
+            'exam_date': exam_date,
+            'biomarkers': biomarkers,
+            'dob': dob,
+            'age': age,
+        }
+    except Exception:
+        return None
+
+def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
+    if not os.path.exists(pdf_path):
+        return None
+    try:
+        text = extract_text(pdf_path)
+        fmt = _detect_format(text)
+        if fmt == "B":
+            return _extract_from_format_b(pdf_path)
+        elif fmt == "C":
+            return _extract_from_format_c(pdf_path)
+        else:
+            return _extract_from_format_a(pdf_path)
     except Exception:
         return None
