@@ -1,0 +1,29 @@
+[project]
+name = "phenoage-calc"
+version = "2.0.0"
+description = "Calculate biological Phenotypic Age (PhenoAge) from lab result PDFs"
+requires-python = ">=3.10"
+dependencies = [
+    "pdfminer.six>=20221105",
+    "click>=8.0.0",
+    "rich>=12.0.0",
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.29.0",
+    "jinja2>=3.1.0",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+phenoage = "phenoage_calc.cli:main"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["phenoage_calc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
