@@ -52,6 +52,8 @@ def calculate_phenoage(chronological_age: float, biomarkers: Dict[str, float]) -
     lymph_percent = biomarkers["lymph_percent"]
     mcv = biomarkers["mcv"]
     rdw = biomarkers["rdw"]
+    if rdw < 1.0:
+        rdw *= 100.0
     alp = biomarkers["alp"]
     wbc = biomarkers["wbc"]
 
