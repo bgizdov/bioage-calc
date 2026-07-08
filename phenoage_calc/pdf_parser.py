@@ -79,9 +79,16 @@ def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
 
                 if not exam_date:
                     dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', line_str)
-                    if dt and any(k in ll for k in ["examination date", "examination dates", "lab. number"]):
+                    if dt:
                         day, month, year = dt.groups()
-                        exam_date = f"{year}-{month}-{day}"
+                        if 1 <= int(day) <= 31 and 1 <= int(month) <= 12:
+                            exam_date = f"{year}-{month}-{day}"
+                    if not exam_date:
+                        dt = re.search(r'(\d{1,2})/(\d{1,2})/(\d{4})', line_str)
+                        if dt and any(k in ll for k in ["examination date", "examination dates", "lab. number"]):
+                            m, d, y = dt.groups()
+                            if 1 <= int(m) <= 12 and 1 <= int(d) <= 31:
+                                exam_date = f"{y}-{m:0>2}-{d:0>2}"
 
                 if not egn:
                     eg = re.search(r'Personal No:\s*(\d{10})', line_str)
