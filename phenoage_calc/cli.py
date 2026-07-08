@@ -132,7 +132,12 @@ def scan(directory):
     console.print(f"\n[bold cyan]Found {len(groups)} exam date(s):[/bold cyan]")
     sorted_dates = sorted(groups, key=lambda x: x or "0000")
     for g in sorted_dates:
-        console.print(f"  [cyan]{g or 'Unknown'}[/cyan] — {len(groups[g])} PDF(s)")
+        if g:
+            console.print(f"  [cyan]{g}[/cyan] — {len(groups[g])} PDF(s)")
+        else:
+            console.print(f"  [yellow]Unknown[/yellow] — {len(groups[g])} PDF(s)")
+            for e in groups[g]:
+                console.print(f"    [dim]{e['file_name']}[/dim]")
 
     pool = {}
     for d in sorted(groups, key=lambda x: x or "0000", reverse=True):
