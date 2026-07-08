@@ -10,7 +10,7 @@ def test_creatinine_conversion():
 
 def test_phenoage_returns_all_fields():
     result = calculate_phenoage(40.0, {
-        "albumin": 4.5, "creatinine": 0.9, "glucose": 90.0, "crp": 1.0,
+        "albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.1,
         "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5
     })
     assert "mortality_risk" in result
@@ -19,7 +19,7 @@ def test_phenoage_returns_all_fields():
 
 def test_phenoage_formula_known_input():
     result = calculate_phenoage(40.0, {
-        "albumin": 4.5, "creatinine": 0.9, "glucose": 90.0, "crp": 1.0,
+        "albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.1,
         "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5
     })
     assert 0 < result["mortality_risk"] < 1
@@ -28,14 +28,14 @@ def test_phenoage_formula_known_input():
 
 def test_crp_positive_required():
     result = calculate_phenoage(40.0, {
-        "albumin": 4.5, "creatinine": 0.9, "glucose": 90.0, "crp": 0.0,
+        "albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.0,
         "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5
     })
     assert result["mortality_risk"] > 0
 
 def test_overflow_safe():
     result = calculate_phenoage(90.0, {
-        "albumin": 1.0, "creatinine": 5.0, "glucose": 500.0, "crp": 50.0,
+        "albumin": 10.0, "creatinine": 500.0, "glucose": 30.0, "crp": 5.0,
         "lymph_percent": 5.0, "mcv": 120.0, "rdw": 30.0, "alp": 500.0, "wbc": 30.0
     })
     assert result["mortality_risk"] <= 1.0

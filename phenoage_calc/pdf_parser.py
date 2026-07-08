@@ -102,6 +102,9 @@ def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
                                 except ValueError:
                                     pass
 
+        if "crp" in biomarkers:
+            biomarkers["crp"] = round(biomarkers["crp"] / 10, 4)
+
         return {
             'patient_name': patient_name,
             'exam_date': exam_date,
@@ -159,6 +162,9 @@ def _extract_from_format_b(pdf_path: str) -> Optional[Dict[str, Any]]:
                                 break
                         break
 
+        if "crp" in biomarkers:
+            biomarkers["crp"] = round(biomarkers["crp"] / 10, 4)
+
         return {
             'patient_name': patient_name,
             'exam_date': exam_date,
@@ -208,14 +214,14 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
                     if re.match(r'^\d+(\.\d+)?$', lines[j]):
                         val = float(lines[j])
                         if 3 <= val <= 10:
-                            biomarkers["glucose"] = round(val * 18.0182, 2)
+                            biomarkers["glucose"] = val
                             break
             elif "албумин" in ll and "albumin" in ll:
                 for j in range(i + 1, min(i + 20, len(lines))):
                     if re.match(r'^\d+(\.\d+)?$', lines[j]):
                         val = float(lines[j])
                         if 20 <= val <= 60:
-                            biomarkers["albumin"] = round(val / 10, 2)
+                            biomarkers["albumin"] = val
                             break
             elif "алкална фосфатаза" in ll:
                 for j in range(i + 1, min(i + 20, len(lines))):
@@ -231,7 +237,7 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
                             if re.match(r'^\d+(\.\d+)?$', lines[k]):
                                 val = float(lines[k])
                                 if 0 < val <= 20:
-                                    biomarkers["crp"] = val
+                                    biomarkers["crp"] = round(val / 10, 4)
                                     break
                         break
 

@@ -1,15 +1,16 @@
 import os
 import glob
+import hashlib
 import click
 from datetime import datetime, date
 from rich.console import Console
-from rich.prompt import Prompt, FloatPrompt
+from rich.prompt import Prompt, FloatPrompt, Confirm
 from rich.panel import Panel
 from rich.table import Table
 
 from phenoage_calc.db import init_db, get_setting, set_setting
 from phenoage_calc.pdf_parser import parse_pdf_results
-from phenoage_calc.calculator import convert_glucose_mmol_to_mgdl, convert_creatinine_umol_to_mgdl, calculate_phenoage
+from phenoage_calc.calculator import calculate_phenoage, expected_death_age
 from services.lab_service import LabService
 from services.phenoage_service import PhenoAgeService
 
@@ -27,10 +28,10 @@ INFO_TEXT = (
     "[bold cyan]What is PhenoAge?[/bold cyan]\n\n"
     "PhenoAge is a biological age measure developed by Dr. Morgan Levine and colleagues (2018). "
     "Unlike chronological age, PhenoAge estimates physiological age based on clinical biomarkers.\n\n"
-    "[bold cyan]Required Inputs:[/bold cyan]\n"
-    "• Albumin (g/dL)  • Creatinine (mg/dL)  • Glucose (mg/dL)\n"
-    "• CRP (mg/L)  • Lymphocyte %  • MCV (fL)\n"
-    "• RDW (%)  • ALP (U/L)  • WBC (10³ cells/µL)\n\n"
+    "[bold cyan]Required Inputs (Levine 2018 paper units):[/bold cyan]\n"
+    "• Albumin (g/L)  • Creatinine (umol/L)  • Glucose (mmol/L)\n"
+    "• CRP (mg/dL)  • Lymphocyte %  • MCV (fL)\n"
+    "• RDW (%)  • ALP (U/L)  • WBC (10³/µL)\n\n"
     "[bold cyan]Interpretation:[/bold cyan]\n"
     "• [green]PhenoAge < Chronological Age:[/green] Younger biological profile\n"
     "• [red]PhenoAge > Chronological Age:[/red] Accelerated physiological aging\n"
@@ -63,9 +64,25 @@ def scan(directory):
     phenoage_svc = PhenoAgeService()
     dob = get_setting("date_of_birth")
 
-    parsed_results = []
+    biomarker_handlers = [
+        ("glucose", "Glucose (mmol/L)", 5.5),
+        ("creatinine", "Creatinine (umol/L)", 80.0),
+        ("alp", "ALP (U/L)", 70.0),
+        ("wbc", "WBC (10³/µL)", 5.5),
+        ("lymph_percent", "Lymphocyte %", 30.0),
+        ("mcv", "MCV (fL)", 90.0),
+        ("rdw", "RDW (%)", 13.0),
+        ("albumin", "Albumin (g/L)", 45.0),
+        ("crp", "CRP (mg/dL)", 0.1),
+    ]
+    handler_map = {k: (l, d) for k, l, d in biomarker_handlers}
+
+    parsed = []
+    file_hashes = {}
     for pdf_path in pdf_files:
         file_name = os.path.basename(pdf_path)
+        with open(pdf_path, "rb") as f:
+            file_hashes[file_name] = hashlib.sha256(f.read()).hexdigest()
         console.print(f"\n[bold magenta]==================================================")
         console.print(f"Scanning: [bold white]{file_name}[/bold white]")
 
@@ -75,96 +92,111 @@ def scan(directory):
             continue
 
         console.print(f"  Patient: [bold cyan]{res.get('patient_name', 'Unknown')}[/bold cyan]")
-        console.print(f"  Date:    [bold cyan]{res.get('exam_date', 'Unknown')}[/bold cyan]")
+        console.print(f"  Date:    [bold cyan]{res.get('exam_date', 'None')}[/bold cyan]")
 
-        found_keys = list(res.get("biomarkers", {}).keys())
-        console.print(f"  Found:   {', '.join(found_keys) if found_keys else '[yellow]none[/yellow]'}")
-
-        res["_file_name"] = file_name
-        parsed_results.append(res)
-
-    if not parsed_results:
-        console.print("[bold red]No PDFs could be parsed.[/bold red]")
-        return
-
-    biomarker_handlers = [
-        ("glucose", "Glucose (mg/dL)", 90.0, lambda x: round(convert_glucose_mmol_to_mgdl(x), 2)),
-        ("creatinine", "Creatinine (mg/dL)", 0.9, lambda x: round(convert_creatinine_umol_to_mgdl(x), 3)),
-        ("alp", "ALP (U/L)", 70.0, None),
-        ("wbc", "WBC (10³/µL)", 5.5, None),
-        ("lymph_percent", "Lymphocyte %", 30.0, None),
-        ("mcv", "MCV (fL)", 90.0, None),
-        ("rdw", "RDW (%)", 13.0, None),
-        ("albumin", "Albumin (g/dL)", 4.5, None),
-        ("crp", "CRP (mg/L)", 1.0, None),
-    ]
-
-    for res in parsed_results:
-        file_name = res["_file_name"]
-        exam_date = res.get("exam_date")
         pdf_biomarkers = res.get("biomarkers", {})
-
-        if not exam_date:
-            exam_date = Prompt.ask("Enter exam date (YYYY-MM-DD)", default=datetime.today().strftime('%Y-%m-%d'))
-
-        console.print(f"\n[bold cyan]--- {file_name} ({exam_date}) ---[/bold cyan]")
+        found_keys = list(pdf_biomarkers.keys())
+        console.print(f"  Found:   {', '.join(found_keys) if found_keys else '[yellow]none[/yellow]'}")
 
         if not dob:
             dob = lab_service.get_or_init_dob(res)
-        if not dob:
-            dob_str = Prompt.ask("Enter date of birth (YYYY-MM-DD)")
-            try:
-                date.fromisoformat(dob_str)
-                set_setting("date_of_birth", dob_str)
-                dob = dob_str
-            except ValueError:
-                console.print("[red]Invalid date format. Skipping file.[/red]")
-                continue
+
+        parsed.append({"file_name": file_name, "exam_date": res.get("exam_date"), "biomarkers": pdf_biomarkers})
+
+    if not parsed:
+        console.print("[bold red]No PDFs could be parsed.[/bold red]")
+        return
+
+    if not dob:
+        dob_str = Prompt.ask("Enter date of birth (YYYY-MM-DD)")
+        try:
+            date.fromisoformat(dob_str)
+            set_setting("date_of_birth", dob_str)
+            dob = dob_str
+        except ValueError:
+            console.print("[red]Invalid date format.[/red]")
+            return
+
+    from collections import defaultdict
+    import re
+
+    groups = defaultdict(list)
+    for entry in parsed:
+        d = entry["exam_date"]
+        if not d:
+            m = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', entry["file_name"])
+            if m:
+                d = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+        groups[d].append(entry)
+
+    console.print(f"\n[bold cyan]Found {len(groups)} exam date(s):[/bold cyan]")
+    sorted_dates = sorted(groups, key=lambda x: x or "0000")
+    for g in sorted_dates:
+        console.print(f"  [cyan]{g or 'Unknown'}[/cyan] — {len(groups[g])} PDF(s)")
+
+    pool = {}
+    for d in sorted(groups, key=lambda x: x or "0000", reverse=True):
+        for e in groups[d]:
+            for key, val in e["biomarkers"].items():
+                if key in handler_map and key not in pool:
+                    pool[key] = val
+
+    for exam_date in sorted_dates:
+        entries = groups[exam_date]
+        if not exam_date:
+            exam_date = Prompt.ask(f"Enter exam date (YYYY-MM-DD)", default=datetime.today().strftime("%Y-%m-%d"))
+
+        console.print(f"\n[bold magenta]--- Exam: {exam_date} ---[/bold magenta]")
+
+        bm = {}
+        for e in entries:
+            for key, val in e["biomarkers"].items():
+                if key in handler_map and key not in bm:
+                    bm[key] = val
+
+        for key in handler_map:
+            if key not in bm and key in pool:
+                bm[key] = pool[key]
+
+        console.print(f"[bold cyan]Biomarkers:[/bold cyan]")
+        for key, val in bm.items():
+            label, _ = handler_map[key]
+            mark = "[green]✓[/green]" if key in {k for e in entries for k in e["biomarkers"]} else "[yellow]~[/yellow]"
+            console.print(f"  {mark} {label}: {val}")
+
+        missing = [item for item in biomarker_handlers if item[0] not in bm]
+        if missing:
+            console.print(f"[bold yellow]Enter missing values:[/bold yellow]")
+            for key, label, default in missing:
+                bm[key] = FloatPrompt.ask(f"  {label}", default=default)
 
         chronological_age = lab_service.calculate_age_at(dob, exam_date)
-        console.print(f"Age at exam: [bold cyan]{chronological_age:.2f}[/bold cyan] years")
+        console.print(f"Chronological Age: [bold cyan]{chronological_age:.2f}[/bold cyan] years")
 
-        biomarkers = {}
-        for key, label, default, converter in biomarker_handlers:
-            if key in pdf_biomarkers:
-                raw = pdf_biomarkers[key]
-                biomarkers[key] = converter(raw) if converter else raw
-                console.print(f"  [dim]✓ {label}: {biomarkers[key]}[/dim]")
+        calc = phenoage_svc.calculate(chronological_age, bm)
 
-        missing = [item for item in biomarker_handlers if item[0] not in biomarkers]
-        if missing:
-            console.print(f"\n[bold yellow]Enter missing values:[/bold yellow]")
-            for key, label, default, _ in missing:
-                biomarkers[key] = FloatPrompt.ask(f"  {label}", default=default)
-
-        calc = phenoage_svc.calculate(chronological_age, biomarkers)
-        phenoage = calc["phenoage"]
-        age_accel = calc["age_acceleration"]
-        mortality = calc["mortality_risk"]
-
-        db_id = lab_service.save(
-            file_name, exam_date, biomarkers, chronological_age,
-            phenoage, mortality, age_accel
+        date_hash = hashlib.sha256("".join(sorted(
+            file_hashes[e["file_name"]] for e in entries
+        )).encode()).hexdigest()
+        saved = lab_service.save(
+            f"scan_{exam_date}", date_hash, exam_date, bm,
+            chronological_age, calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"]
         )
-
-        if db_id == -1:
-            console.print(f"[bold red]Duplicate:[/bold red] Result exists for {exam_date}.")
-            continue
-
-        accel_color = "red" if age_accel > 0 else "green"
-        accel_sign = "+" if age_accel > 0 else ""
-
-        result_text = (
-            f"Exam Date:     {exam_date}\n"
-            f"Chron. Age:    {chronological_age:.2f} years\n"
-            f"PhenoAge:      {phenoage:.2f} years\n"
-            f"Acceleration:  [{accel_color}]{accel_sign}{age_accel:.2f} years[/{accel_color}]\n"
-            f"10-Yr Mort.:   {mortality * 100:.2f}%\n"
-        )
-        interp = "[green]Younger biological profile[/green]" if age_accel < 0 else "[red]Accelerated physiological aging[/red]"
-        result_text += f"\nInterpretation: {interp}"
-
-        console.print(Panel(result_text, title="[bold green]Results[/bold green]", border_style=accel_color))
+        if saved == -1:
+            console.print(f"[yellow]Already recorded. Skipped.[/yellow]")
+        else:
+            accel_color = "red" if calc["age_acceleration"] > 0 else "green"
+            accel_sign = "+" if calc["age_acceleration"] > 0 else ""
+            interp = "[green]Younger biological profile[/green]" if calc["age_acceleration"] < 0 else "[red]Accelerated physiological aging[/red]"
+            result_text = (
+                f"Exam Date:    {exam_date}\n"
+                f"Chron. Age:   {chronological_age:.2f} years\n"
+                f"PhenoAge:     {calc['phenoage']:.2f} years\n"
+                f"Acceleration: [{accel_color}]{accel_sign}{calc['age_acceleration']:.2f} years[/{accel_color}]\n"
+                f"10-Yr Mort.:  {calc['mortality_risk'] * 100:.2f}%\n"
+                f"\n{interp}"
+            )
+            console.print(Panel(result_text, title=f"[bold green]PhenoAge Result ({exam_date})[/bold green]", border_style=accel_color))
 
     console.print("\n[bold green]Scan complete![/bold green] Use [bold yellow]report[/bold yellow] to view history.")
 
@@ -182,68 +214,131 @@ def report():
 
     latest = lab_service.get_latest()
     dob = get_setting("date_of_birth")
+
+    today_age = None
+    current = None
+    future = None
+    future_age = None
+    future20 = None
+    future20_age = None
+    death_age = None
     if latest and dob:
         today_str = datetime.today().strftime("%Y-%m-%d")
         today_age = lab_service.calculate_age_at(dob, today_str)
-        current = phenoage_svc.calculate(today_age, {
+        bm = {
             "albumin": latest["albumin"], "creatinine": latest["creatinine"],
             "glucose": latest["glucose"], "crp": latest["crp"],
             "lymph_percent": latest["lymph_percent"], "mcv": latest["mcv"],
             "rdw": latest["rdw"], "alp": latest["alp"], "wbc": latest["wbc"]
-        })
-        ca = "red" if current["age_acceleration"] > 0 else "green"
-        cs = "+" if current["age_acceleration"] > 0 else ""
+        }
+        current = phenoage_svc.calculate(today_age, bm)
+        future_age = today_age + 10
+        future = phenoage_svc.calculate(future_age, bm)
+        future20_age = today_age + 20
+        future20 = phenoage_svc.calculate(future20_age, bm)
+
+    all_vals = []
+    if results:
+        for e in results:
+            all_vals.append(e["chronological_age_at_exam"])
+            all_vals.append(e["calculated_phenoage"])
+    if current:
+        all_vals.append(today_age)
+        all_vals.append(current["phenoage"])
+    if future:
+        all_vals.append(future_age)
+        all_vals.append(future["phenoage"])
+    if future20:
+        all_vals.append(future20_age)
+        all_vals.append(future20["phenoage"])
+
+    max_val = max(all_vals) * 1.15 + 5 if all_vals else 100
+    bar_width = 15
+
+    def bar(val, max_v, color):
+        filled = int((val / max_v) * bar_width)
+        return f"[{color}]{'█' * filled}{'░' * (bar_width - filled)}[/{color}]"
+
+    death_age = expected_death_age(bm) if latest and dob else None
+
+    if latest:
+        labels = [
+            ("albumin", "Albumin", "g/L"), ("creatinine", "Creatinine", "umol/L"),
+            ("glucose", "Glucose", "mmol/L"), ("crp", "CRP", "mg/dL"),
+            ("lymph_percent", "Lymphocyte", "%"), ("mcv", "MCV", "fL"),
+            ("rdw", "RDW", "%"), ("alp", "ALP", "U/L"), ("wbc", "WBC", "10^3/uL")
+        ]
+        btable = Table(show_header=False, border_style="dim", box=None, padding=(0, 2))
+        btable.add_column("Name", style="cyan")
+        btable.add_column("Value", justify="right", style="white")
+        btable.add_column("Unit", style="dim")
+        for k, name, unit in labels:
+            btable.add_row(name, f"{latest[k]}", unit)
+
+        if current:
+            ac = "red" if current["age_acceleration"] > 0 else "green"
+            sgn = "+" if current["age_acceleration"] > 0 else ""
+            summary = Panel.fit(
+                f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold]  "
+                f"Accel: [{ac}]{sgn}{current['age_acceleration']:.1f}[/{ac}]  "
+                f"Mortality: {current['mortality_risk'] * 100:.1f}%",
+                title="[bold cyan]Today's PhenoAge[/bold cyan]"
+            )
+            console.print(summary)
+
         console.print(Panel(
-            f"Current PhenoAge: [bold]{current['phenoage']:.2f}[/bold] years  "
-            f"(Acceleration: [{ca}]{cs}{current['age_acceleration']:.2f}[/{ca}] years)\n"
-            f"(Using today's age: {today_age:.2f}y + latest biomarkers from {latest['exam_date']})",
-            title="[bold cyan]Current Status[/bold cyan]"
+            btable,
+            title=f"[bold cyan]Latest Biomarkers ({latest['exam_date']})[/bold cyan]"
         ))
 
-    table = Table(title="PhenoAge Records", header_style="bold magenta", border_style="dim")
-    table.add_column("Exam Date", style="cyan")
-    table.add_column("Chron. Age", justify="right")
-    table.add_column("PhenoAge", justify="right")
-    table.add_column("Acceleration", justify="right")
-    table.add_column("10-Yr Mort.", justify="right")
+    table = Table(
+        title="PhenoAge Progression",
+        header_style="bold magenta", border_style="dim",
+    )
+    table.add_column("Date", style="cyan")
+    table.add_column("Chrono Age", justify="right")
+    table.add_column("Pheno Age", justify="right")
+    table.add_column("Accel", justify="right")
+    table.add_column("Mort.", justify="right")
+    table.add_column("Bar", no_wrap=True)
 
-    for r in results:
-        accel = r["age_acceleration"]
+    def add_accel_row(t, label, chron, pheno, accel, mort):
         ac = "red" if accel > 0 else "green"
         as_ = "+" if accel > 0 else ""
-        table.add_row(
-            r["exam_date"],
-            f"{r['chronological_age_at_exam']:.2f}",
-            f"{r['calculated_phenoage']:.2f}",
-            f"[{ac}]{as_}{accel:.2f}[/{ac}]",
-            f"{r['mortality_risk'] * 100:.2f}%"
+        cb = bar(chron, max_val, "cyan")
+        t.add_row(
+            label,
+            f"{chron:.1f}",
+            f"{pheno:.1f}",
+            f"[{ac}]{as_}{accel:.1f}[/{ac}]",
+            f"{mort * 100:.1f}%",
+            f"{cb} [magenta]{pheno:.1f}[/magenta]",
         )
 
-    console.print(table)
-
-    if len(results) >= 2:
+    if results:
         sorted_r = sorted(results, key=lambda x: x["exam_date"])
-        console.print(f"\n[bold yellow]Biological Aging Trajectory:[/bold yellow]")
-        traj = Table(header_style="bold blue", border_style="dim")
-        traj.add_column("Exam Date", style="white")
-        traj.add_column("Chron. Age", justify="right")
-        traj.add_column("PhenoAge", justify="right")
-        traj.add_column("Accel.", justify="right")
+        for e in sorted_r:
+            add_accel_row(table, e["exam_date"], e["chronological_age_at_exam"],
+                          e["calculated_phenoage"], e["age_acceleration"], e["mortality_risk"])
 
-        last_accel = None
-        for entry in sorted_r:
-            accel = entry["age_acceleration"]
-            ac = "red" if accel > 0 else "green"
-            as_ = "+" if accel > 0 else ""
-            diff_str = "[dim]Initial[/dim]" if last_accel is None else (
-                f"[{'red' if (accel - last_accel) > 0 else 'green'}]{'+' if (accel - last_accel) > 0 else ''}{accel - last_accel:.2f}[/]"
-            )
-            traj.add_row(entry["exam_date"], f"{entry['chronological_age_at_exam']:.2f}", f"{entry['calculated_phenoage']:.2f}", f"[{ac}]{as_}{accel:.2f}[/] ({diff_str})")
-            last_accel = accel
+    if current:
+        add_accel_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
+                      current["age_acceleration"], current["mortality_risk"])
 
-        console.print(traj)
+    if future:
+        add_accel_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
+                      future["age_acceleration"], future["mortality_risk"])
 
-    console.print("\n" + Panel(DISCLAIMER_TEXT, title="[bold yellow]Disclaimer[/bold yellow]"))
+    if future20:
+        add_accel_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
+                      future20["age_acceleration"], future20["mortality_risk"])
+
+    console.print(table)
+    if death_age:
+        console.print(f"[dim]Exp. death age (biomarkers held constant): {death_age:.1f}y[/dim]")
+
+    console.print("")
+    console.print(Panel(DISCLAIMER_TEXT, title="[bold yellow]Disclaimer[/bold yellow]"))
 
 
 @main.command()
@@ -251,6 +346,21 @@ def info():
     """Display information about PhenoAge."""
     console.print(Panel(INFO_TEXT, title="[bold cyan]PhenoAge Info[/bold cyan]", border_style="cyan"))
     console.print(Panel(DISCLAIMER_TEXT, title="[bold yellow]Disclaimer[/bold yellow]", border_style="yellow"))
+
+
+@main.command()
+def reset():
+    """Delete all stored results and configuration."""
+    if not Confirm.ask("[bold yellow]Delete all data?[/bold yellow]"):
+        console.print("[dim]Cancelled.[/dim]")
+        return
+    from phenoage_calc.db import DB_PATH
+    if os.path.exists(DB_PATH):
+        os.remove(DB_PATH)
+        init_db()
+        console.print("[bold green]Database cleared and re-initialized.[/bold green]")
+    else:
+        console.print("[yellow]No database found.[/yellow]")
 
 
 @main.command()

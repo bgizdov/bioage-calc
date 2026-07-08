@@ -24,7 +24,7 @@ def test_parse_format_a_with_crp():
     assert result is not None
     bio = result["biomarkers"]
     assert "crp" in bio
-    assert abs(bio["crp"] - 0.53) < 0.01
+    assert abs(bio["crp"] - 0.053) < 0.001
 
 
 def test_parse_format_b():
@@ -34,7 +34,7 @@ def test_parse_format_b():
     assert result["patient_name"] == "БОРИСЛАВ АТАНАСОВ ГИЗДОВ"
     bio = result["biomarkers"]
     assert "crp" in bio
-    assert abs(bio["crp"] - 0.40) < 0.01
+    assert abs(bio["crp"] - 0.04) < 0.01
     assert result.get("age") == 42
 
 
@@ -44,11 +44,11 @@ def test_parse_format_c():
     assert result is not None
     bio = result["biomarkers"]
     assert "albumin" in bio
-    assert abs(bio["albumin"] - 4.8) < 0.1
+    assert abs(bio["albumin"] - 48.0) < 1
     assert "glucose" in bio
     assert "alp" in bio
     assert "crp" in bio
-    assert abs(bio["crp"] - 4.0) < 0.1
+    assert abs(bio["crp"] - 0.4) < 0.1
     assert result.get("age") == 41
 
 

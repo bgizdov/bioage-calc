@@ -17,7 +17,7 @@ def setup_services(monkeypatch):
 def test_phenoage_service_calculate():
     svc = PhenoAgeService()
     result = svc.calculate(40.0, {
-        "albumin": 4.5, "creatinine": 0.9, "glucose": 90.0, "crp": 1.0,
+        "albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.1,
         "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5
     })
     assert "phenoage" in result
@@ -26,21 +26,21 @@ def test_phenoage_service_calculate():
 
 def test_lab_service_save_and_get():
     svc = LabService()
-    bid = {"glucose": 90, "creatinine": 0.9, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
-           "mcv": 90, "rdw": 13, "albumin": 4.5, "crp": 1.0}
-    rid = svc.save("test.pdf", "2026-06-01", bid, 40.0, 38.5, 0.02, -1.5)
+    bid = {"glucose": 5.5, "creatinine": 88.0, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
+           "mcv": 90, "rdw": 13, "albumin": 45.0, "crp": 0.1}
+    rid = svc.save("test.pdf", "abc123", "2026-06-01", bid, 40.0, 38.5, 0.02, -1.5)
     assert rid > 0
     latest = svc.get_latest()
     assert latest is not None
     assert latest["exam_date"] == "2026-06-01"
 
-def test_lab_service_duplicate():
+def test_lab_service_same_hash_different_date_allowed():
     svc = LabService()
-    bid = {"glucose": 90, "creatinine": 0.9, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
-           "mcv": 90, "rdw": 13, "albumin": 4.5, "crp": 1.0}
-    svc.save("a.pdf", "2026-06-01", bid, 40.0, 38.5, 0.02, -1.5)
-    rid2 = svc.save("b.pdf", "2026-06-01", bid, 40.0, 38.5, 0.02, -1.5)
-    assert rid2 == -1
+    bid = {"glucose": 5.5, "creatinine": 88.0, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
+           "mcv": 90, "rdw": 13, "albumin": 45.0, "crp": 0.1}
+    svc.save("a.pdf", "samehash", "2026-06-01", bid, 40.0, 38.5, 0.02, -1.5)
+    rid2 = svc.save("b.pdf", "samehash", "2026-06-02", bid, 40.0, 38.5, 0.02, -1.5)
+    assert rid2 > 0
 
 def test_lab_service_get_or_init_dob_from_egn():
     svc = LabService()

@@ -23,10 +23,10 @@ lab_service = LabService()
 phenoage_svc = PhenoAgeService()
 
 BIOMARKER_FIELDS = [
-    ("albumin", "Albumin (g/dL)", 4.5),
-    ("creatinine", "Creatinine (mg/dL)", 0.9),
-    ("glucose", "Glucose (mg/dL)", 90.0),
-    ("crp", "CRP (mg/L)", 1.0),
+    ("albumin", "Albumin (g/L)", 45.0),
+    ("creatinine", "Creatinine (umol/L)", 80.0),
+    ("glucose", "Glucose (mmol/L)", 5.5),
+    ("crp", "CRP (mg/dL)", 0.1),
     ("lymph_percent", "Lymphocyte %", 30.0),
     ("mcv", "MCV (fL)", 90.0),
     ("rdw", "RDW (%)", 13.0),
@@ -119,7 +119,7 @@ async def calculate_result(
 
     # Save
     lab_service.save(
-        "web_upload", exam_date, biomarkers, chronological_age,
+        "web_upload", None, exam_date, biomarkers, chronological_age,
         calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"]
     )
 

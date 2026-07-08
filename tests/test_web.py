@@ -32,9 +32,9 @@ def test_history_page_no_data():
 
 def test_history_page_with_data():
     from phenoage_calc.db import save_result
-    bid = {"glucose": 90, "creatinine": 0.9, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
-           "mcv": 90, "rdw": 13, "albumin": 4.5, "crp": 1.0}
-    save_result("test.pdf", "2026-06-01", bid, 40.0, 42.5, 0.02, 2.5)
+    bid = {"glucose": 5.5, "creatinine": 88.0, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
+           "mcv": 90, "rdw": 13, "albumin": 45.0, "crp": 0.1}
+    save_result("test.pdf", "h1", "2026-06-01", bid, 40.0, 42.5, 0.02, 2.5)
     response = client.get("/history")
     assert response.status_code == 200
     assert "42.50" in response.text

@@ -4,7 +4,7 @@ version = "2.0.0"
 description = "Calculate biological Phenotypic Age (PhenoAge) from lab result PDFs"
 requires-python = ">=3.10"
 dependencies = [
-    "pdfminer.six>=20221105",
+    "pdfminer-six>=20221105,<20260000",
     "click>=8.0.0",
     "rich>=12.0.0",
     "fastapi>=0.110.0",
