@@ -134,7 +134,13 @@ def scan(directory):
     for g in sorted_dates:
         console.print(f"  [cyan]{g or 'Unknown'}[/cyan] — {len(groups[g])} PDF(s)")
 
-    running_pool = {}
+    pool = {}
+    for d in sorted(groups, key=lambda x: x or "0000", reverse=True):
+        for e in groups[d]:
+            for key, val in e["biomarkers"].items():
+                if key in handler_map and key not in pool:
+                    pool[key] = val
+
     for exam_date in sorted_dates:
         entries = groups[exam_date]
         if not exam_date:
@@ -147,12 +153,10 @@ def scan(directory):
             for key, val in e["biomarkers"].items():
                 if key in handler_map and key not in bm:
                     bm[key] = val
-                if key in handler_map:
-                    running_pool[key] = val
 
         for key in handler_map:
-            if key not in bm and key in running_pool:
-                bm[key] = running_pool[key]
+            if key not in bm and key in pool:
+                bm[key] = pool[key]
 
         console.print(f"[bold cyan]Biomarkers:[/bold cyan]")
         for key, val in bm.items():
