@@ -63,28 +63,54 @@ def scan(directory):
     phenoage_svc = PhenoAgeService()
     dob = get_setting("date_of_birth")
 
+    parsed_results = []
     for pdf_path in pdf_files:
         file_name = os.path.basename(pdf_path)
         console.print(f"\n[bold magenta]==================================================")
-        console.print(f"Processing: [bold white]{file_name}[/bold white]")
+        console.print(f"Scanning: [bold white]{file_name}[/bold white]")
 
-        results = parse_pdf_results(pdf_path)
-        if not results:
+        res = parse_pdf_results(pdf_path)
+        if not res:
             console.print(f"[red]Failed to parse '{file_name}'.[/red]")
             continue
 
-        patient_name = results.get("patient_name")
-        exam_date = results.get("exam_date")
-        pdf_biomarkers = results.get("biomarkers", {})
+        console.print(f"  Patient: [bold cyan]{res.get('patient_name', 'Unknown')}[/bold cyan]")
+        console.print(f"  Date:    [bold cyan]{res.get('exam_date', 'Unknown')}[/bold cyan]")
+
+        found_keys = list(res.get("biomarkers", {}).keys())
+        console.print(f"  Found:   {', '.join(found_keys) if found_keys else '[yellow]none[/yellow]'}")
+
+        res["_file_name"] = file_name
+        parsed_results.append(res)
+
+    if not parsed_results:
+        console.print("[bold red]No PDFs could be parsed.[/bold red]")
+        return
+
+    biomarker_handlers = [
+        ("glucose", "Glucose (mg/dL)", 90.0, lambda x: round(convert_glucose_mmol_to_mgdl(x), 2)),
+        ("creatinine", "Creatinine (mg/dL)", 0.9, lambda x: round(convert_creatinine_umol_to_mgdl(x), 3)),
+        ("alp", "ALP (U/L)", 70.0, None),
+        ("wbc", "WBC (10³/µL)", 5.5, None),
+        ("lymph_percent", "Lymphocyte %", 30.0, None),
+        ("mcv", "MCV (fL)", 90.0, None),
+        ("rdw", "RDW (%)", 13.0, None),
+        ("albumin", "Albumin (g/dL)", 4.5, None),
+        ("crp", "CRP (mg/L)", 1.0, None),
+    ]
+
+    for res in parsed_results:
+        file_name = res["_file_name"]
+        exam_date = res.get("exam_date")
+        pdf_biomarkers = res.get("biomarkers", {})
 
         if not exam_date:
             exam_date = Prompt.ask("Enter exam date (YYYY-MM-DD)", default=datetime.today().strftime('%Y-%m-%d'))
 
-        console.print(f"Patient: [bold cyan]{patient_name or 'Unknown'}[/bold cyan]")
-        console.print(f"Exam Date: [bold cyan]{exam_date}[/bold cyan]")
+        console.print(f"\n[bold cyan]--- {file_name} ({exam_date}) ---[/bold cyan]")
 
         if not dob:
-            dob = lab_service.get_or_init_dob(results)
+            dob = lab_service.get_or_init_dob(res)
         if not dob:
             dob_str = Prompt.ask("Enter date of birth (YYYY-MM-DD)")
             try:
@@ -96,35 +122,19 @@ def scan(directory):
                 continue
 
         chronological_age = lab_service.calculate_age_at(dob, exam_date)
-        console.print(f"Chronological Age at exam: [bold cyan]{chronological_age:.2f}[/bold cyan] years")
+        console.print(f"Age at exam: [bold cyan]{chronological_age:.2f}[/bold cyan] years")
 
         biomarkers = {}
-
-        biomarker_handlers = {
-            "glucose": ("Glucose (mg/dL)", 90.0, lambda x: round(convert_glucose_mmol_to_mgdl(x), 2)),
-            "creatinine": ("Creatinine (mg/dL)", 0.9, lambda x: round(convert_creatinine_umol_to_mgdl(x), 3)),
-            "alp": ("ALP (U/L)", 70.0, None),
-            "wbc": ("WBC (10³/µL)", 5.5, None),
-            "lymph_percent": ("Lymphocyte %", 30.0, None),
-            "mcv": ("MCV (fL)", 90.0, None),
-            "rdw": ("RDW (%)", 13.0, None),
-            "albumin": ("Albumin (g/dL)", 4.5, None),
-            "crp": ("CRP (mg/L)", 1.0, None),
-        }
-
-        for key, (label, default, converter) in biomarker_handlers.items():
+        for key, label, default, converter in biomarker_handlers:
             if key in pdf_biomarkers:
                 raw = pdf_biomarkers[key]
                 biomarkers[key] = converter(raw) if converter else raw
-                console.print(f"  [dim]{label}: {biomarkers[key]}[/dim]")
-            else:
-                console.print(f"  [yellow]?[/yellow] {label} not found in PDF")
+                console.print(f"  [dim]✓ {label}: {biomarkers[key]}[/dim]")
 
-        missing = [key for key in biomarker_handlers if key not in biomarkers]
+        missing = [item for item in biomarker_handlers if item[0] not in biomarkers]
         if missing:
             console.print(f"\n[bold yellow]Enter missing values:[/bold yellow]")
-            for key in missing:
-                label, default, _ = biomarker_handlers[key]
+            for key, label, default, _ in missing:
                 biomarkers[key] = FloatPrompt.ask(f"  {label}", default=default)
 
         calc = phenoage_svc.calculate(chronological_age, biomarkers)
@@ -145,7 +155,6 @@ def scan(directory):
         accel_sign = "+" if age_accel > 0 else ""
 
         result_text = (
-            f"Patient:       {patient_name or 'Unknown'}\n"
             f"Exam Date:     {exam_date}\n"
             f"Chron. Age:    {chronological_age:.2f} years\n"
             f"PhenoAge:      {phenoage:.2f} years\n"
