@@ -249,7 +249,7 @@ def report():
         all_vals.append(future20["phenoage"])
 
     max_val = max(all_vals) * 1.15 + 5 if all_vals else 100
-    bar_width = 15
+    bar_width = 24
 
     def bar(val, max_v, color):
         filled = int((val / max_v) * bar_width)
@@ -275,7 +275,7 @@ def report():
             ac = "red" if current["age_acceleration"] > 0 else "green"
             sgn = "+" if current["age_acceleration"] > 0 else ""
             summary = Panel.fit(
-                f"Chronological Age: [bold]{today_age:.1f}[/bold]  "
+                f"Chron.Age: [bold]{today_age:.1f}[/bold]  "
                 f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold]  "
                 f"Accel: [{ac}]{sgn}{current['age_acceleration']:.1f}[/{ac}]  "
                 f"Mortality: {current['mortality_risk'] * 100:.1f}%",
@@ -291,12 +291,11 @@ def report():
     table = Table(
         title="PhenoAge Progression",
         header_style="bold magenta", border_style="dim",
-        expand=True,
     )
-    table.add_column("Date", style="cyan")
-    table.add_column("Chronological Age", justify="right")
-    table.add_column("Pheno Age", justify="right")
-    table.add_column("Accel", justify="right")
+    table.add_column("Date", style="cyan", width=11)
+    table.add_column("Chrono", justify="right", width=6)
+    table.add_column("Pheno", justify="right", width=5)
+    table.add_column("Accel", justify="right", width=5)
     table.add_column("Bar", no_wrap=True)
 
     def add_row(t, label, chron, pheno, accel):
