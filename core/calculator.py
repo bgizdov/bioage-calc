@@ -1,7 +1,7 @@
 import math
+from datetime import date
 from typing import Dict
 
-# Unit conversions constants
 GLUCOSE_MMOL_TO_MGDL = 18.0182
 CREATININE_UMOL_TO_MGDL_DIVISOR = 88.42
 
@@ -30,21 +30,7 @@ def expected_death_age(biomarkers: Dict[str, float]) -> float:
     age = (math.log(math.log(2) / k) - linear) / 0.0804
     return max(age, 0.0)
 
-
 def calculate_phenoage(chronological_age: float, biomarkers: Dict[str, float]) -> Dict[str, float]:
-    """
-    Calculates biological Phenotypic Age (PhenoAge) and related metrics.
-    Biomarkers must be in the ORIGINAL Levine 2018 paper units:
-      - glucose: mmol/L
-      - creatinine: umol/L
-      - alp: U/L
-      - wbc: 10^3/uL
-      - lymph_percent: %
-      - mcv: fL
-      - rdw: %
-      - albumin: g/L
-      - crp: mg/dL  (NOTE: mg/dL, not mg/L)
-    """
     albumin = biomarkers["albumin"]
     creatinine = biomarkers["creatinine"]
     glucose = biomarkers["glucose"]
@@ -107,3 +93,14 @@ def calculate_phenoage(chronological_age: float, biomarkers: Dict[str, float]) -
         "phenoage": phenoage,
         "age_acceleration": age_acceleration
     }
+
+def calculate_age_at(dob: str, target_date: str) -> float:
+    birth = date.fromisoformat(dob)
+    target = date.fromisoformat(target_date)
+    years = target.year - birth.year
+    if (target.month, target.day) < (birth.month, birth.day):
+        years -= 1
+    last_birthday = birth.replace(year=target.year if (target.month, target.day) >= (birth.month, birth.day) else target.year - 1)
+    next_birthday = last_birthday.replace(year=last_birthday.year + 1)
+    fraction = (target - last_birthday).days / (next_birthday - last_birthday).days
+    return round(years + fraction, 4)

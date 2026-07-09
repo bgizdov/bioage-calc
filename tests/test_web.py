@@ -7,7 +7,7 @@ DB_PATH = "test_phenoage_web.db"
 
 @pytest.fixture(autouse=True)
 def setup_web_db():
-    import phenoage_calc.db as db_module
+    import core.db as db_module
     original_path = db_module.DB_PATH
     db_module.DB_PATH = DB_PATH
     if os.path.exists(DB_PATH):
@@ -31,7 +31,7 @@ def test_history_page_no_data():
     assert "text/html" in response.headers["content-type"]
 
 def test_history_page_with_data():
-    from phenoage_calc.db import save_result
+    from core.db import save_result
     bid = {"glucose": 5.5, "creatinine": 88.0, "alp": 70, "wbc": 5.5, "lymph_percent": 30,
            "mcv": 90, "rdw": 13, "albumin": 45.0, "crp": 0.1}
     save_result("test.pdf", "h1", "2026-06-01", bid, 40.0, 42.5, 0.02, 2.5)

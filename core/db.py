@@ -1,6 +1,6 @@
 import sqlite3
 import os
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, List, Dict, Any
 
 DB_PATH = "phenoage.db"
@@ -110,3 +110,30 @@ def set_setting(key: str, value: str):
             (key, value)
         )
         conn.commit()
+
+def get_or_init_dob(parsed: Dict[str, Any]) -> Optional[str]:
+    stored = get_setting("date_of_birth")
+    if stored:
+        return stored
+    egn = parsed.get("egn")
+    if egn and len(egn) >= 6:
+        try:
+            yy = int(egn[0:2])
+            mm = int(egn[2:4])
+            dd = int(egn[4:6])
+            yyyy = 1900 + yy if yy > 25 else 2000 + yy
+            dob = f"{yyyy:04d}-{mm:02d}-{dd:02d}"
+            date.fromisoformat(dob)
+            set_setting("date_of_birth", dob)
+            return dob
+        except (ValueError, IndexError):
+            pass
+    dob = parsed.get("dob")
+    if dob:
+        try:
+            date.fromisoformat(dob)
+            set_setting("date_of_birth", dob)
+            return dob
+        except ValueError:
+            pass
+    return None

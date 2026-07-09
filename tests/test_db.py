@@ -1,12 +1,12 @@
 import pytest
 import os
-from phenoage_calc.db import get_db_connection, init_db, save_result, get_all, get_latest, get_setting, set_setting
+from core.db import get_db_connection, init_db, save_result, get_all, get_latest, get_setting, set_setting
 
 DB_PATH = "test_phenoage.db"
 
 @pytest.fixture(autouse=True)
 def setup_db():
-    import phenoage_calc.db as db_module
+    import core.db as db_module
     original_path = db_module.DB_PATH
     db_module.DB_PATH = DB_PATH
     if os.path.exists(DB_PATH):

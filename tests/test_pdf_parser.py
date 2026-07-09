@@ -1,5 +1,5 @@
 import os
-from phenoage_calc.pdf_parser import parse_pdf_results
+from core.pdf_parser import parse_pdf_results
 
 INPUT_DIR = "input"
 

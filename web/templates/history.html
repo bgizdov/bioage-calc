@@ -57,26 +57,78 @@
 
 {% if results | length >= 2 %}
 <script>
+const rawPhenoAges = [{% for r in chart_results %}{{ "%.2f"|format(r.calculated_phenoage) }},{% endfor %}{% if projected_ages %}{{ projected_ages.pheno[0] }},{{ projected_ages.pheno[1] }},{{ projected_ages.pheno[2] }}{% else %}null,null,null{% endif %}];
+const rawChronAges = [{% for r in chart_results %}{{ "%.2f"|format(r.chronological_age_at_exam) }},{% endfor %}{% if projected_ages %}{{ projected_ages.chron[0] }},{{ projected_ages.chron[1] }},{{ projected_ages.chron[2] }}{% else %}null,null,null{% endif %}];
+
+const refLinePlugin = {
+    id: 'refLines',
+    afterDraw(chart) {
+        const { ctx, chartArea, scales } = chart;
+        const refs = [
+            { label: 'Today', date: '{{ ref_today }}', color: 'rgba(34, 197, 94, 0.7)' },
+            { label: '+10y', date: '{{ ref_plus_10 }}', color: 'rgba(156, 163, 175, 0.7)' },
+            { label: '+20y', date: '{{ ref_plus_20 }}', color: 'rgba(156, 163, 175, 0.7)' },
+        ];
+        ctx.font = '11px sans-serif';
+        refs.forEach(ref => {
+            const x = scales.x.getPixelForValue(ref.date);
+            if (x >= chartArea.left && x <= chartArea.right) {
+                ctx.save();
+                ctx.strokeStyle = ref.color;
+                ctx.lineWidth = 2;
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                ctx.moveTo(x, chartArea.top);
+                ctx.lineTo(x, chartArea.bottom);
+                ctx.stroke();
+                ctx.fillStyle = ref.color;
+                ctx.textAlign = 'center';
+                ctx.fillText(ref.label, x, chartArea.top - 6);
+                ctx.restore();
+            }
+        });
+    }
+};
+
 const ctx = document.getElementById('trajectoryChart').getContext('2d');
 new Chart(ctx, {
     type: 'line',
     data: {
-        labels: [{% for r in results %}'{{ r.exam_date }}',{% endfor %}],
+        labels: [{% for r in chart_results %}'{{ r.exam_date }}',{% endfor %}'{{ ref_today }}','{{ ref_plus_10 }}','{{ ref_plus_20 }}'],
         datasets: [{
             label: 'PhenoAge',
-            data: [{% for r in results %}{{ "%.2f"|format(r.calculated_phenoage) }},{% endfor %}],
-            borderColor: 'rgb(220, 38, 38)',
-            backgroundColor: 'rgba(220, 38, 38, 0.1)',
+            data: rawPhenoAges,
+            segment: {
+                borderColor: ctx => {
+                    const i = ctx.p0DataIndex;
+                    if (rawPhenoAges[i] === null || rawChronAges[i] === null) return 'rgb(220, 38, 38)';
+                    const isGreen = rawPhenoAges[i] < rawChronAges[i];
+                    const alpha = i >= rawPhenoAges.length - 4 ? 0.4 : 1;
+                    return isGreen ? `rgba(34, 197, 94, ${alpha})` : `rgba(220, 38, 38, ${alpha})`;
+                },
+                borderDash: ctx => ctx.p0DataIndex >= rawPhenoAges.length - 4 ? [4, 4] : []
+            },
+            backgroundColor: 'rgba(220, 38, 38, 0.08)',
             fill: true,
             tension: 0.3
         }, {
             label: 'Chron. Age',
-            data: [{% for r in results %}{{ "%.2f"|format(r.chronological_age_at_exam) }},{% endfor %}],
+            data: rawChronAges,
             borderColor: 'rgb(59, 130, 246)',
             borderDash: [5, 5],
-            tension: 0.3
+            tension: 0.3,
+            spanGaps: true{% if projected_ages %},
+            segment: {
+                borderColor: ctx => {
+                    return ctx.p0DataIndex >= rawChronAges.length - 4 ? 'rgba(59, 130, 246, 0.35)' : 'rgb(59, 130, 246)';
+                },
+                borderDash: ctx => {
+                    return ctx.p0DataIndex >= rawChronAges.length - 4 ? [2, 5] : [5, 5];
+                }
+            }{% endif %}
         }]
     },
+    plugins: [refLinePlugin],
     options: {
         responsive: true,
         plugins: {

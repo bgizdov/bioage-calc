@@ -8,11 +8,9 @@ from rich.prompt import Prompt, FloatPrompt, Confirm
 from rich.panel import Panel
 from rich.table import Table
 
-from phenoage_calc.db import init_db, get_setting, set_setting
-from phenoage_calc.pdf_parser import parse_pdf_results
-from phenoage_calc.calculator import calculate_phenoage, expected_death_age
-from services.lab_service import LabService
-from services.phenoage_service import PhenoAgeService
+from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_result, get_all, get_latest
+from core.pdf_parser import parse_pdf_results
+from core.calculator import calculate_phenoage, expected_death_age, calculate_age_at
 
 console = Console()
 
@@ -29,13 +27,13 @@ INFO_TEXT = (
     "PhenoAge is a biological age measure developed by Dr. Morgan Levine and colleagues (2018). "
     "Unlike chronological age, PhenoAge estimates physiological age based on clinical biomarkers.\n\n"
     "[bold cyan]Required Inputs (Levine 2018 paper units):[/bold cyan]\n"
-    "• Albumin (g/L)  • Creatinine (umol/L)  • Glucose (mmol/L)\n"
-    "• CRP (mg/dL)  • Lymphocyte %  • MCV (fL)\n"
-    "• RDW (%)  • ALP (U/L)  • WBC (10³/µL)\n\n"
+    "\u2022 Albumin (g/L)  \u2022 Creatinine (umol/L)  \u2022 Glucose (mmol/L)\n"
+    "\u2022 CRP (mg/dL)  \u2022 Lymphocyte %  \u2022 MCV (fL)\n"
+    "\u2022 RDW (%)  \u2022 ALP (U/L)  \u2022 WBC (10\u00b3/\u00b5L)\n\n"
     "[bold cyan]Interpretation:[/bold cyan]\n"
-    "• [green]PhenoAge < Chronological Age:[/green] Younger biological profile\n"
-    "• [red]PhenoAge > Chronological Age:[/red] Accelerated physiological aging\n"
-    "• [white]PhenoAge Acceleration:[/white] Difference (PhenoAge - Chronological Age)"
+    "\u2022 [green]PhenoAge < Chronological Age:[/green] Younger biological profile\n"
+    "\u2022 [red]PhenoAge > Chronological Age:[/red] Accelerated physiological aging\n"
+    "\u2022 [white]PhenoAge Acceleration:[/white] Difference (PhenoAge - Chronological Age)"
 )
 
 
@@ -60,15 +58,13 @@ def scan(directory):
 
     console.print(f"Found [bold cyan]{len(pdf_files)}[/bold cyan] PDF file(s).")
 
-    lab_service = LabService()
-    phenoage_svc = PhenoAgeService()
     dob = get_setting("date_of_birth")
 
     biomarker_handlers = [
         ("glucose", "Glucose (mmol/L)", 5.5),
         ("creatinine", "Creatinine (umol/L)", 80.0),
         ("alp", "ALP (U/L)", 70.0),
-        ("wbc", "WBC (10³/µL)", 5.5),
+        ("wbc", "WBC (10\u00b3/\u00b5L)", 5.5),
         ("lymph_percent", "Lymphocyte %", 30.0),
         ("mcv", "MCV (fL)", 90.0),
         ("rdw", "RDW (%)", 13.0),
@@ -99,7 +95,7 @@ def scan(directory):
         console.print(f"  Found:   {', '.join(found_keys) if found_keys else '[yellow]none[/yellow]'}")
 
         if not dob:
-            dob = lab_service.get_or_init_dob(res)
+            dob = get_or_init_dob(res)
 
         parsed.append({"file_name": file_name, "exam_date": res.get("exam_date"), "biomarkers": pdf_biomarkers})
 
@@ -166,7 +162,7 @@ def scan(directory):
         console.print(f"[bold cyan]Biomarkers:[/bold cyan]")
         for key, val in bm.items():
             label, _ = handler_map[key]
-            mark = "[green]✓[/green]" if key in {k for e in entries for k in e["biomarkers"]} else "[yellow]~[/yellow]"
+            mark = "[green]\u2713[/green]" if key in {k for e in entries for k in e["biomarkers"]} else "[yellow]~[/yellow]"
             console.print(f"  {mark} {label}: {val}")
 
         missing = [item for item in biomarker_handlers if item[0] not in bm]
@@ -175,15 +171,15 @@ def scan(directory):
             for key, label, default in missing:
                 bm[key] = FloatPrompt.ask(f"  {label}", default=default)
 
-        chronological_age = lab_service.calculate_age_at(dob, exam_date)
+        chronological_age = calculate_age_at(dob, exam_date)
         console.print(f"Chronological Age: [bold cyan]{chronological_age:.2f}[/bold cyan] years")
 
-        calc = phenoage_svc.calculate(chronological_age, bm)
+        calc = calculate_phenoage(chronological_age, bm)
 
         date_hash = hashlib.sha256("".join(sorted(
             file_hashes[e["file_name"]] for e in entries
         )).encode()).hexdigest()
-        saved = lab_service.save(
+        saved = save_result(
             f"scan_{exam_date}", date_hash, exam_date, bm,
             chronological_age, calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"]
         )
@@ -209,15 +205,13 @@ def scan(directory):
 @main.command()
 def report():
     """Display report of all lab results."""
-    lab_service = LabService()
-    phenoage_svc = PhenoAgeService()
-    results = lab_service.get_all()
+    results = get_all()
 
     if not results:
         console.print("[bold yellow]No results yet. Run [cyan]scan[/cyan] first.[/bold yellow]")
         return
 
-    latest = lab_service.get_latest()
+    latest = get_latest()
     dob = get_setting("date_of_birth")
 
     today_age = None
@@ -229,18 +223,18 @@ def report():
     death_age = None
     if latest and dob:
         today_str = datetime.today().strftime("%Y-%m-%d")
-        today_age = lab_service.calculate_age_at(dob, today_str)
+        today_age = calculate_age_at(dob, today_str)
         bm = {
             "albumin": latest["albumin"], "creatinine": latest["creatinine"],
             "glucose": latest["glucose"], "crp": latest["crp"],
             "lymph_percent": latest["lymph_percent"], "mcv": latest["mcv"],
             "rdw": latest["rdw"], "alp": latest["alp"], "wbc": latest["wbc"]
         }
-        current = phenoage_svc.calculate(today_age, bm)
+        current = calculate_phenoage(today_age, bm)
         future_age = today_age + 10
-        future = phenoage_svc.calculate(future_age, bm)
+        future = calculate_phenoage(future_age, bm)
         future20_age = today_age + 20
-        future20 = phenoage_svc.calculate(future20_age, bm)
+        future20 = calculate_phenoage(future20_age, bm)
 
     all_vals = []
     if results:
@@ -358,7 +352,7 @@ def reset():
     if not Confirm.ask("[bold yellow]Delete all data?[/bold yellow]"):
         console.print("[dim]Cancelled.[/dim]")
         return
-    from phenoage_calc.db import DB_PATH
+    from core.db import DB_PATH
     if os.path.exists(DB_PATH):
         os.remove(DB_PATH)
         init_db()

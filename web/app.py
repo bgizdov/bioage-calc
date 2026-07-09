@@ -6,10 +6,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
 
-from phenoage_calc.db import init_db, get_setting, set_setting
-from phenoage_calc.pdf_parser import parse_pdf_results
-from services.lab_service import LabService
-from services.phenoage_service import PhenoAgeService
+from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_result, get_all, get_latest
+from core.pdf_parser import parse_pdf_results
+from core.calculator import calculate_phenoage, calculate_age_at
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -19,8 +18,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="PhenoAge Calculator", lifespan=lifespan)
 templates = Jinja2Templates(directory="web/templates")
 
-lab_service = LabService()
-phenoage_svc = PhenoAgeService()
+
 
 BIOMARKER_FIELDS = [
     ("albumin", "Albumin (g/L)", 45.0),
@@ -37,12 +35,12 @@ BIOMARKER_FIELDS = [
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     dob = get_setting("date_of_birth")
-    latest = lab_service.get_latest()
+    latest = get_latest()
     current_phenoage = None
     if latest and dob:
         today_str = datetime.today().strftime("%Y-%m-%d")
-        today_age = lab_service.calculate_age_at(dob, today_str)
-        current_phenoage = phenoage_svc.calculate(today_age, latest)
+        today_age = calculate_age_at(dob, today_str)
+        current_phenoage = calculate_phenoage(today_age, latest)
         current_phenoage["today_age"] = round(today_age, 2)
     return templates.TemplateResponse(request, "index.html", {
         "dob": dob,
@@ -74,11 +72,11 @@ async def upload_pdf(request: Request, file: UploadFile = File(...)):
     # Resolve DOB
     dob = get_setting("date_of_birth")
     if not dob:
-        dob = lab_service.get_or_init_dob(parsed)
+        dob = get_or_init_dob(parsed)
 
     chronological_age = None
     if dob and exam_date:
-        chronological_age = lab_service.calculate_age_at(dob, exam_date)
+        chronological_age = calculate_age_at(dob, exam_date)
 
     return templates.TemplateResponse(request, "_result.html", {
         "patient_name": patient_name,
@@ -108,17 +106,16 @@ async def calculate_result(
     if not dob:
         return HTMLResponse("<div class='error'>Date of birth is required.</div>", status_code=400)
 
-    chronological_age = lab_service.calculate_age_at(dob, exam_date)
+    chronological_age = calculate_age_at(dob, exam_date)
 
     biomarkers = {}
     for key, _, _ in BIOMARKER_FIELDS:
         raw = biomarker_values.get(key, "")
         biomarkers[key] = float(raw) if raw else 0.0
 
-    calc = phenoage_svc.calculate(chronological_age, biomarkers)
+    calc = calculate_phenoage(chronological_age, biomarkers)
 
-    # Save
-    lab_service.save(
+    save_result(
         "web_upload", None, exam_date, biomarkers, chronological_age,
         calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"]
     )
@@ -133,16 +130,54 @@ async def calculate_result(
 
 @app.get("/history", response_class=HTMLResponse)
 async def history(request: Request):
-    results = lab_service.get_all()
+    results = get_all()
     dob = get_setting("date_of_birth")
     current = None
     if results and dob:
         today_str = datetime.today().strftime("%Y-%m-%d")
-        today_age = lab_service.calculate_age_at(dob, today_str)
-        current = phenoage_svc.calculate(today_age, results[0])
+        today_age = calculate_age_at(dob, today_str)
+        current = calculate_phenoage(today_age, results[0])
         current["today_age"] = round(today_age, 2)
+
+    chart_results = list(reversed(results)) if results else []
+
+    today = datetime.today()
+    today_str = today.strftime("%Y-%m-%d")
+
+    def add_years(d, years):
+        try:
+            return d.replace(year=d.year + years)
+        except ValueError:
+            return d.replace(year=d.year + years, day=28)
+
+    ref_today = today_str
+    ref_plus_10 = add_years(today, 10).strftime("%Y-%m-%d")
+    ref_plus_20 = add_years(today, 20).strftime("%Y-%m-%d")
+
+    projected_ages = None
+    if dob and results:
+        today_age = calculate_age_at(dob, today_str)
+        latest_accel = results[0]["age_acceleration"]
+        projected_ages = {
+            "chron": [
+                round(today_age, 2),
+                round(today_age + 10, 2),
+                round(today_age + 20, 2),
+            ],
+            "pheno": [
+                round(today_age + latest_accel, 2),
+                round(today_age + 10 + latest_accel, 2),
+                round(today_age + 20 + latest_accel, 2),
+            ],
+        }
+
     return templates.TemplateResponse(request, "history.html", {
         "results": results,
+        "chart_results": chart_results,
         "dob": dob,
         "current": current,
+        "ref_today": ref_today,
+        "ref_plus_10": ref_plus_10,
+        "ref_plus_20": ref_plus_20,
+        "projected_ages": projected_ages,
     })

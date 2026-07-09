@@ -1,12 +1,12 @@
 import pytest
 import os
 from click.testing import CliRunner
-from phenoage_calc.cli import main
+from cli.commands import main
 
 
 @pytest.fixture(autouse=True)
 def setup_cli(monkeypatch):
-    from phenoage_calc import db as db_module
+    from core import db as db_module
     monkeypatch.setattr(db_module, "DB_PATH", "test_cli.db")
     if os.path.exists("test_cli.db"):
         os.remove("test_cli.db")

@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-phenoage = "phenoage_calc.cli:main"
+phenoage = "cli.commands:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]
@@ -25,7 +25,7 @@ build-backend = "setuptools.build_meta"
 dev = ["pytest-cov>=5.0.0"]
 
 [tool.setuptools.packages.find]
-include = ["phenoage_calc*", "services*"]
+include = ["core*", "cli*", "web*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
