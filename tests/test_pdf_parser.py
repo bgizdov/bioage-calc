@@ -1,4 +1,5 @@
 import os
+import pytest
 from core.pdf_parser import parse_pdf_results
 
 INPUT_DIR = "input"
@@ -113,6 +114,25 @@ def test_parse_labcorp():
     assert "mcv" in bio and abs(bio["mcv"] - 92.0) < 0.1
     assert "rdw" in bio and abs(bio["rdw"] - 12.7) < 0.1
     assert "lymph_percent" in bio and abs(bio["lymph_percent"] - 42.0) < 0.1
+
+
+def test_unit_conversion_functions():
+    from core.pdf_parser import _convert_cholesterol, _convert_triglycerides, _convert_bun, _convert_uric_acid
+    assert _convert_cholesterol(200) == pytest.approx(5.17, rel=0.1)
+    assert _convert_triglycerides(150) == pytest.approx(1.69, rel=0.1)
+    assert _convert_bun(20) == pytest.approx(7.14, rel=0.1)
+    assert _convert_uric_acid(6.0) == pytest.approx(356.9, rel=0.1)
+
+
+def test_new_biomarker_names_defined():
+    from core.pdf_parser import NEW_BIOMARKER_NAMES_EN, NEW_BIOMARKER_NAMES_BG
+    expected_keys = {
+        "tot_cholesterol", "hdl", "ldl", "triglycerides",
+        "hba1c", "bun", "alt", "uric_acid", "cystatin_c",
+        "hemoglobin", "platelets",
+    }
+    assert expected_keys.issubset(NEW_BIOMARKER_NAMES_EN.keys())
+    assert expected_keys.issubset(NEW_BIOMARKER_NAMES_BG.keys())
 
 
 def test_parse_umc():

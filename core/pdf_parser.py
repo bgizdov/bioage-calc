@@ -38,6 +38,56 @@ def _get_layout_lines(pdf_path: str) -> List[LayoutLine]:
             lines.append(current_line)
     return lines
 
+def _convert_cholesterol(val: float) -> float:
+    if val > 10:
+        return round(val / 38.67, 2)
+    return val
+
+def _convert_triglycerides(val: float) -> float:
+    if val > 10:
+        return round(val / 88.57, 2)
+    return val
+
+def _convert_bun(val: float) -> float:
+    if val > 12:
+        return round(val / 2.801, 2)
+    return val
+
+def _convert_uric_acid(val: float) -> float:
+    if val < 20:
+        return round(val * 59.485, 1)
+    return val
+
+
+NEW_BIOMARKER_NAMES_EN = {
+    'tot_cholesterol': ['total cholesterol', 'cholesterol'],
+    'hdl': ['hdl', 'hdl cholesterol'],
+    'ldl': ['ldl', 'ldl cholesterol'],
+    'triglycerides': ['triglycerides', 'trigliceridi'],
+    'hba1c': ['hba1c', 'hemoglobin a1c', 'glycated hemoglobin'],
+    'bun': ['bun', 'blood urea nitrogen'],
+    'alt': ['alt', 'alanine aminotransferase', 'alat', 'alanin aminotransferase'],
+    'uric_acid': ['uric acid'],
+    'cystatin_c': ['cystatin c'],
+    'hemoglobin': ['hemoglobin', 'hgb'],
+    'platelets': ['platelets', 'plt'],
+}
+
+NEW_BIOMARKER_NAMES_BG = {
+    'tot_cholesterol': ['холестерол', 'общ холестерол'],
+    'hdl': ['hdl холестерол'],
+    'ldl': ['ldl холестерол'],
+    'triglycerides': ['триглицериди'],
+    'hba1c': ['hba1c', 'хемоглобин a1c', 'гликиран хемоглобин'],
+    'bun': ['урея', 'blood urea nitrogen'],
+    'alt': ['alt', 'аланин аминотрансфераза'],
+    'uric_acid': ['пикочна киселина', 'uric acid'],
+    'cystatin_c': ['цистатин c', 'cystatin c'],
+    'hemoglobin': ['хемоглобин', 'hemoglobin', 'hgb'],
+    'platelets': ['тромбоцити', 'plt', 'platelets'],
+}
+
+
 def _parse_date_from_line(text: str) -> Optional[str]:
     dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', text)
     if dt:
@@ -95,6 +145,7 @@ def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
             'rdw': ['rdw-cv', 'rdw_cv', 'rdw', 'ширина на еритроцитното разпределение'],
             'crp': ['crp'],
         }
+        mapping.update(NEW_BIOMARKER_NAMES_EN)
 
         for lines in pages_reconstructed:
             for line in lines:
@@ -143,6 +194,16 @@ def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
 
         if "crp" in biomarkers:
             biomarkers["crp"] = round(biomarkers["crp"] / 10, 4)
+
+        for key in ("tot_cholesterol", "hdl", "ldl"):
+            if key in biomarkers:
+                biomarkers[key] = _convert_cholesterol(biomarkers[key])
+        if "triglycerides" in biomarkers:
+            biomarkers["triglycerides"] = _convert_triglycerides(biomarkers["triglycerides"])
+        if "bun" in biomarkers:
+            biomarkers["bun"] = _convert_bun(biomarkers["bun"])
+        if "uric_acid" in biomarkers:
+            biomarkers["uric_acid"] = _convert_uric_acid(biomarkers["uric_acid"])
 
         return {
             'patient_name': patient_name,
@@ -203,6 +264,56 @@ def _extract_from_format_b(pdf_path: str) -> Optional[Dict[str, Any]]:
 
         if "crp" in biomarkers:
             biomarkers["crp"] = round(biomarkers["crp"] / 10, 4)
+
+        if "tot_cholesterol" not in biomarkers:
+            for i, line in enumerate(lines):
+                ll = line.lower()
+                if any(k in ll for k in ["холестерол", "cholesterol", "общ холестерол"]):
+                    for j in range(i + 1, min(i + 3, len(lines))):
+                        m = re.search(r'(\d+\.?\d*)', lines[j])
+                        if m:
+                            biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
+                            break
+
+        if "triglycerides" not in biomarkers:
+            for i, line in enumerate(lines):
+                ll = line.lower()
+                if any(k in ll for k in ["триглицериди", "triglycerides", "trigliceridi"]):
+                    for j in range(i + 1, min(i + 3, len(lines))):
+                        m = re.search(r'(\d+\.?\d*)', lines[j])
+                        if m:
+                            biomarkers["triglycerides"] = _convert_triglycerides(float(m.group(1)))
+                            break
+
+        if "hba1c" not in biomarkers:
+            for i, line in enumerate(lines):
+                ll = line.lower()
+                if any(k in ll for k in ["hba1c", "хемоглобин a1c", "гликиран хемоглобин"]):
+                    for j in range(i + 1, min(i + 3, len(lines))):
+                        m = re.search(r'(\d+\.?\d*)', lines[j])
+                        if m:
+                            biomarkers["hba1c"] = float(m.group(1))
+                            break
+
+        if "alt" not in biomarkers:
+            for i, line in enumerate(lines):
+                ll = line.lower()
+                if any(k in ll for k in ["alat", "alt", "аланин аминотрансфераза"]):
+                    for j in range(i + 1, min(i + 3, len(lines))):
+                        m = re.search(r'(\d+\.?\d*)', lines[j])
+                        if m:
+                            biomarkers["alt"] = float(m.group(1))
+                            break
+
+        if "uric_acid" not in biomarkers:
+            for i, line in enumerate(lines):
+                ll = line.lower()
+                if any(k in ll for k in ["пикочна киселина", "uric acid"]):
+                    for j in range(i + 1, min(i + 3, len(lines))):
+                        m = re.search(r'(\d+\.?\d*)', lines[j])
+                        if m:
+                            biomarkers["uric_acid"] = _convert_uric_acid(float(m.group(1)))
+                            break
 
         return {
             'patient_name': patient_name,
@@ -280,6 +391,27 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
                                     break
                         break
 
+        for key, patterns in NEW_BIOMARKER_NAMES_BG.items():
+            if key in biomarkers:
+                continue
+            for i, line in enumerate(lines):
+                ll = line.lower()
+                if any(p in ll for p in patterns):
+                    for j in range(i + 1, min(i + 20, len(lines))):
+                        if re.match(r'^\d+(\.\d+)?$', lines[j]):
+                            val = float(lines[j])
+                            if key in ("tot_cholesterol", "hdl", "ldl"):
+                                val = _convert_cholesterol(val)
+                            elif key == "triglycerides":
+                                val = _convert_triglycerides(val)
+                            elif key == "bun":
+                                val = _convert_bun(val)
+                            elif key == "uric_acid":
+                                val = _convert_uric_acid(val)
+                            biomarkers[key] = val
+                            break
+                    break
+
         return {
             'patient_name': patient_name,
             'exam_date': exam_date,
@@ -333,6 +465,8 @@ def _extract_from_drlogy(pdf_path: str) -> Optional[Dict[str, Any]]:
                 'mcv': [r'Mean Corpuscular Volume \(MCV\)\s+(\d+\.?\d*)'],
                 'rdw': [r'RDW\s+(\d+\.?\d*)'],
                 'lymph_percent': [r'Lymphocytes\s+(\d+)'],
+                'hemoglobin': [r'Hemoglobin\s+(\d+\.?\d*)'],
+                'platelets': [r'Platelet count\s+(\d+\.?\d*)'],
             }
             for line in lines:
                 line_str = " ".join(e['text'] for e in line)
@@ -392,6 +526,28 @@ def _extract_from_drlogy(pdf_path: str) -> Optional[Dict[str, Any]]:
                             if 0.2 <= val <= 3.0:
                                 biomarkers["creatinine"] = round(val * 88.4, 1)
                                 break
+
+            for key, patterns in NEW_BIOMARKER_NAMES_EN.items():
+                if key in biomarkers:
+                    continue
+                if key in ("hemoglobin", "platelets"):
+                    continue
+                if key in ll or any(p in ll for p in patterns):
+                    for j in range(i, min(i + 3, len(lines))):
+                        nxt = " ".join(e['text'] for e in lines[j])
+                        m = re.search(r'(\d+\.?\d*)', nxt)
+                        if m:
+                            val = float(m.group(1))
+                            if key in ("tot_cholesterol", "hdl", "ldl"):
+                                val = _convert_cholesterol(val)
+                            elif key == "triglycerides":
+                                val = _convert_triglycerides(val)
+                            elif key == "bun":
+                                val = _convert_bun(val)
+                            elif key == "uric_acid":
+                                val = _convert_uric_acid(val)
+                            biomarkers[key] = val
+                            break
 
         return {
             'patient_name': patient_name,
@@ -457,6 +613,14 @@ def _extract_from_ec3(pdf_path: str) -> Optional[Dict[str, Any]]:
                         m = re.search(r'(\d+\.?\d*)', second)
                         if m:
                             biomarkers["lymph_percent"] = float(m.group(1))
+                    elif "HEMOGLOBIN" in line_str and "hemoglobin" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["hemoglobin"] = float(m.group(1))
+                    elif "PLATELET" in line_str and "platelets" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["platelets"] = float(m.group(1))
 
                 if in_chemistry:
                     if first == "ALBUMIN" and "albumin" not in biomarkers:
@@ -483,6 +647,42 @@ def _extract_from_ec3(pdf_path: str) -> Optional[Dict[str, Any]]:
                             val = float(m.group(1))
                             if 5 <= val <= 200:
                                 biomarkers["alp"] = val
+                    elif first == "TOTAL CHOLESTEROL" and "tot_cholesterol" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
+                    elif first == "HDL" and "hdl" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["hdl"] = _convert_cholesterol(float(m.group(1)))
+                    elif first == "LDL" and "ldl" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["ldl"] = _convert_cholesterol(float(m.group(1)))
+                    elif "TRIGLYCERIDES" in first and "triglycerides" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["triglycerides"] = _convert_triglycerides(float(m.group(1)))
+                    elif first == "HbA1c" and "hba1c" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["hba1c"] = float(m.group(1))
+                    elif "BUN" in first and "bun" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["bun"] = _convert_bun(float(m.group(1)))
+                    elif first in ("ALT", "ALAT") and "alt" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["alt"] = float(m.group(1))
+                    elif "URIC ACID" in first and "uric_acid" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["uric_acid"] = _convert_uric_acid(float(m.group(1)))
+                    elif "CYSTATIN" in first and "cystatin_c" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["cystatin_c"] = float(m.group(1))
 
         return {
             'patient_name': None,
@@ -551,6 +751,50 @@ def _extract_from_umc(pdf_path: str) -> Optional[Dict[str, Any]]:
                         val = float(m.group(1))
                         if val <= 100:
                             biomarkers["lymph_percent"] = val
+                elif ("total cholesterol" in ll or "cholesterol" in ll) and "tot_cholesterol" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
+                elif ll.startswith("hdl") and "hdl" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["hdl"] = _convert_cholesterol(float(m.group(1)))
+                elif ll.startswith("ldl") and "ldl" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["ldl"] = _convert_cholesterol(float(m.group(1)))
+                elif "triglyceride" in ll and "triglycerides" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["triglycerides"] = _convert_triglycerides(float(m.group(1)))
+                elif "hba1c" in ll and "hba1c" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["hba1c"] = float(m.group(1))
+                elif "bun" in ll and "bun" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["bun"] = _convert_bun(float(m.group(1)))
+                elif ("alt" in ll or "alanine" in ll) and "alt" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["alt"] = float(m.group(1))
+                elif "uric acid" in ll and "uric_acid" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["uric_acid"] = _convert_uric_acid(float(m.group(1)))
+                elif "cystatin" in ll and "cystatin_c" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["cystatin_c"] = float(m.group(1))
+                elif "hemoglobin" in ll and "hemoglobin" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["hemoglobin"] = float(m.group(1))
+                elif ("platelet" in ll or "plt" in ll) and "platelets" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["platelets"] = float(m.group(1))
 
         return {
             'patient_name': patient_name,
@@ -614,6 +858,50 @@ def _extract_from_labcorp(pdf_path: str) -> Optional[Dict[str, Any]]:
                         val = float(m.group(1))
                         if val <= 100:
                             biomarkers["lymph_percent"] = val
+                elif "cholesterol" in first_lower and "tot_cholesterol" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
+                elif first_lower == "hdl" and "hdl" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["hdl"] = _convert_cholesterol(float(m.group(1)))
+                elif first_lower == "ldl" and "ldl" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["ldl"] = _convert_cholesterol(float(m.group(1)))
+                elif "triglyceride" in first_lower and "triglycerides" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["triglycerides"] = _convert_triglycerides(float(m.group(1)))
+                elif "hba1c" in first_lower and "hba1c" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["hba1c"] = float(m.group(1))
+                elif "bun" in first_lower and "bun" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["bun"] = _convert_bun(float(m.group(1)))
+                elif "alt" in first_lower and "alt" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["alt"] = float(m.group(1))
+                elif "uric acid" in first_lower and "uric_acid" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["uric_acid"] = _convert_uric_acid(float(m.group(1)))
+                elif "cystatin" in first_lower and "cystatin_c" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["cystatin_c"] = float(m.group(1))
+                elif "hemoglobin" in first_lower and "hemoglobin" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["hemoglobin"] = float(m.group(1))
+                elif "platelet" in first_lower and "platelets" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["platelets"] = float(m.group(1))
 
         return {
             'patient_name': patient_name,
