@@ -12,6 +12,7 @@ from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_res
 from core.pdf_parser import parse_pdf_results
 from core.calculator import calculate_phenoage, expected_death_age, calculate_age_at
 from core.functional_age import calculate_functional_age
+from core.biological_age.coordinator import create_default_coordinator
 
 console = Console()
 
@@ -177,28 +178,49 @@ def scan(directory):
 
         calc = calculate_phenoage(chronological_age, bm)
 
+        coordinator = create_default_coordinator()
+        all_results = coordinator.run_all(chronological_age, bm)
+
         date_hash = hashlib.sha256("".join(sorted(
             file_hashes[e["file_name"]] for e in entries
         )).encode()).hexdigest()
+        kdm_res = all_results.get("KDM", {})
+        ext_res = all_results.get("Extended", {})
         saved = save_result(
             f"scan_{exam_date}", date_hash, exam_date, bm,
-            chronological_age, calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"]
+            chronological_age, calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"],
+            kdm_age=kdm_res.get("kdm_age") if not kdm_res.get("skipped") else None,
+            kdm_acceleration=kdm_res.get("age_acceleration") if not kdm_res.get("skipped") else None,
+            extended_age=ext_res.get("extended_age") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
+            extended_acceleration=ext_res.get("age_acceleration") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
+            extended_confidence=ext_res.get("confidence") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
         )
         if saved == -1:
             console.print(f"[yellow]Already recorded. Skipped.[/yellow]")
         else:
-            accel_color = "red" if calc["age_acceleration"] > 0 else "green"
-            accel_sign = "+" if calc["age_acceleration"] > 0 else ""
-            interp = "[green]Younger biological profile[/green]" if calc["age_acceleration"] < 0 else "[red]Accelerated physiological aging[/red]"
+            model_lines = []
+            for model_name in coordinator.model_names:
+                mr = all_results[model_name]
+                if mr["skipped"]:
+                    model_lines.append(f"{model_name}:    [dim]{mr['skip_reason']}[/dim]")
+                else:
+                    if model_name == "PhenoAge":
+                        model_lines.append(f"PhenoAge:     {mr['phenoage']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y,  mort: {mr['mortality_risk']*100:.2f}%)")
+                    elif model_name == "KDM":
+                        model_lines.append(f"KDM:          {mr['kdm_age']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y)")
+                    elif model_name == "Extended":
+                        if mr["extended_age"] is not None:
+                            model_lines.append(f"Extended:     {mr['extended_age']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y,  conf: {mr['confidence']:.2f})")
+                        else:
+                            model_lines.append(f"Extended:     [dim]{mr['skip_reason']}[/dim]")
+
+            model_text = "\n".join(model_lines)
             result_text = (
                 f"Exam Date:    {exam_date}\n"
                 f"Chron. Age:   {chronological_age:.2f} years\n"
-                f"PhenoAge:     {calc['phenoage']:.2f} years\n"
-                f"Acceleration: [{accel_color}]{accel_sign}{calc['age_acceleration']:.2f} years[/{accel_color}]\n"
-                f"10-Yr Mort.:  {calc['mortality_risk'] * 100:.2f}%\n"
-                f"\n{interp}"
+                f"\n{model_text}\n"
             )
-            console.print(Panel(result_text, title=f"[bold green]PhenoAge Result ({exam_date})[/bold green]", border_style=accel_color))
+            console.print(Panel(result_text, title=f"[bold green]Biological Age Results ({exam_date})[/bold green]"))
 
     console.print("\n[bold green]Scan complete![/bold green] Use [bold yellow]report[/bold yellow] to view history.")
 
@@ -289,16 +311,18 @@ def report():
 
     if results:
         table = Table(
-            title="PhenoAge Progression",
+            title="Biological Age Progression",
             header_style="bold magenta", border_style="dim",
         )
         table.add_column("Date", style="cyan", width=11)
         table.add_column("Chrono", justify="right", width=6)
         table.add_column("Pheno", justify="right", width=5)
+        table.add_column("KDM", justify="right", width=5)
+        table.add_column("Ext", justify="right", width=5)
         table.add_column("Accel", justify="right", width=5)
         table.add_column("Bar", no_wrap=True)
 
-        def add_row(t, label, chron, pheno, accel):
+        def add_row(t, label, chron, pheno, accel, kdm_val=None, ext_val=None):
             ac = "red" if accel > 0 else "green"
             as_ = "+" if accel > 0 else ""
             cb = bar(chron, max_val, "cyan")
@@ -306,6 +330,8 @@ def report():
                 label,
                 f"{chron:.1f}",
                 f"{pheno:.1f}",
+                f"{kdm_val:.1f}" if kdm_val is not None else "[dim]-[/dim]",
+                f"{ext_val:.1f}" if ext_val is not None else "[dim]-[/dim]",
                 f"[{ac}]{as_}{accel:.1f}[/{ac}]",
                 f"{cb} [magenta]{pheno:.1f}[/magenta]",
             )
@@ -313,7 +339,8 @@ def report():
         sorted_r = sorted(results, key=lambda x: x["exam_date"])
         for e in sorted_r:
             add_row(table, e["exam_date"], e["chronological_age_at_exam"],
-                    e["calculated_phenoage"], e["age_acceleration"])
+                    e["calculated_phenoage"], e["age_acceleration"],
+                    kdm_val=e.get("kdm_age"), ext_val=e.get("extended_age"))
 
         if current:
             add_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
