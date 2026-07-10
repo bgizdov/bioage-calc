@@ -340,10 +340,10 @@ def report():
         ftable.add_column("Push-ups", justify="right", width=8)
         ftable.add_column("Sit Rise", justify="right", width=8)
         ftable.add_column("WHtR", justify="right", width=5)
-        ftable.add_column("Grip", justify="right", width=5)
-        ftable.add_column("S&R", justify="right", width=5)
-        ftable.add_column("1-Leg", justify="right", width=5)
-        ftable.add_column("React", justify="right", width=5)
+        ftable.add_column("Grip(kg)", justify="right", width=7)
+        ftable.add_column("S&R(cm)", justify="right", width=7)
+        ftable.add_column("1-Leg(s)", justify="right", width=7)
+        ftable.add_column("React(ms)", justify="right", width=8)
         for r in sorted(functional_results, key=lambda x: x["test_date"]):
             ftable.add_row(
                 r["test_date"], r["sex"],
@@ -534,10 +534,10 @@ def functional_list():
     table.add_column("Push-ups", justify="right")
     table.add_column("Sit Rise", justify="right")
     table.add_column("WHtR", justify="right")
-    table.add_column("Grip", justify="right")
-    table.add_column("S&R", justify="right")
-    table.add_column("1-Leg", justify="right")
-    table.add_column("React", justify="right")
+    table.add_column("Grip(kg)", justify="right")
+    table.add_column("S&R(cm)", justify="right")
+    table.add_column("1-Leg(s)", justify="right")
+    table.add_column("React(ms)", justify="right")
     table.add_column("Func Age", justify="right", style="bold")
 
     for r in results:
