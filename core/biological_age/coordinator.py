@@ -34,5 +34,7 @@ class BioAgeCoordinator:
 
 
 def create_default_coordinator() -> BioAgeCoordinator:
+    from .phenoage import PhenoAgeModel
     c = BioAgeCoordinator()
+    c.register(PhenoAgeModel())
     return c

@@ -2,12 +2,20 @@ import pytest
 from core.biological_age.coordinator import BioAgeCoordinator, create_default_coordinator
 
 
-def test_coordinator_creates_empty():
+def test_coordinator_registers_phenoage():
     c = create_default_coordinator()
-    assert c.model_names == []
+    assert "PhenoAge" in c.model_names
 
 
-def test_coordinator_register_and_run():
-    c = BioAgeCoordinator()
+def test_coordinator_skips_missing_biomarkers():
+    c = create_default_coordinator()
     results = c.run_all(40.0, {"albumin": 45.0})
-    assert results == {}
+    assert all(v["skipped"] for v in results.values())
+
+
+def test_coordinator_runs_phenoage_with_full_biomarkers():
+    c = create_default_coordinator()
+    bm = {"albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.1,
+          "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5}
+    results = c.run_all(40.0, bm)
+    assert results["PhenoAge"]["skipped"] == False

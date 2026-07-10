@@ -40,3 +40,34 @@ def test_overflow_safe():
     })
     assert result["mortality_risk"] <= 1.0
     assert result["phenoage"] >= 0
+
+
+def test_phenoage_model_has_correct_biomarkers():
+    from core.biological_age.phenoage import PhenoAgeModel
+    model = PhenoAgeModel()
+    assert model.name == "PhenoAge"
+    assert set(model.required_biomarkers) == {
+        "albumin", "creatinine", "glucose", "crp",
+        "lymph_percent", "mcv", "rdw", "alp", "wbc"
+    }
+
+def test_phenoage_model_calculate():
+    from core.biological_age.phenoage import PhenoAgeModel
+    model = PhenoAgeModel()
+    result = model.calculate(40.0, {
+        "albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.1,
+        "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5
+    })
+    assert "phenoage" in result
+    assert "age_acceleration" in result
+    assert "mortality_risk" in result
+
+def test_phenoage_model_matches_legacy():
+    from core.calculator import calculate_phenoage as legacy
+    from core.biological_age.phenoage import PhenoAgeModel
+    bm = {"albumin": 45.0, "creatinine": 80.0, "glucose": 5.0, "crp": 0.1,
+          "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5}
+    model = PhenoAgeModel()
+    legacy_result = legacy(40.0, bm)
+    model_result = model.calculate(40.0, bm)
+    assert abs(legacy_result["phenoage"] - model_result["phenoage"]) < 0.01
