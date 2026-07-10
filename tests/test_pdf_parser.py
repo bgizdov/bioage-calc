@@ -62,3 +62,67 @@ def test_parse_egn_extraction():
     result = parse_pdf_results(path)
     assert result is not None
     assert result.get("egn") == "8405020143"
+
+
+def test_parse_drlogy_cbc():
+    path = os.path.join("test_samples", "drlogy-cbc.pdf")
+    result = parse_pdf_results(path)
+    assert result is not None
+    assert result["patient_name"] == "Yash M. Patel"
+    bio = result["biomarkers"]
+    assert "mcv" in bio and abs(bio["mcv"] - 87.75) < 0.1
+    assert "rdw" in bio and abs(bio["rdw"] - 13.6) < 0.1
+    assert "wbc" in bio and abs(bio["wbc"] - 9.0) < 0.1
+    assert "lymph_percent" in bio and abs(bio["lymph_percent"] - 31.0) < 0.1
+
+
+def test_parse_drlogy_cmp():
+    path = os.path.join("test_samples", "drlogy-cmp.pdf")
+    result = parse_pdf_results(path)
+    assert result is not None
+    assert result["patient_name"] == "Yash M. Patel"
+    bio = result["biomarkers"]
+    assert "albumin" in bio and abs(bio["albumin"] - 20.0) < 0.1
+    assert "glucose" in bio and abs(bio["glucose"] - 5.56) < 0.1
+    assert "alp" in bio and abs(bio["alp"] - 15.4) < 0.1
+    assert "creatinine" in bio and abs(bio["creatinine"] - 88.4) < 0.1
+
+
+def test_parse_ec3():
+    path = os.path.join("test_samples", "ec3-comprehensive.pdf")
+    result = parse_pdf_results(path)
+    assert result is not None
+    bio = result["biomarkers"]
+    assert "wbc" in bio and abs(bio["wbc"] - 6.4) < 0.1
+    assert "mcv" in bio and abs(bio["mcv"] - 95.0) < 0.1
+    assert "rdw" in bio and abs(bio["rdw"] - 13.7) < 0.1
+    assert "lymph_percent" in bio and abs(bio["lymph_percent"] - 32.12) < 0.1
+    assert "glucose" in bio and abs(bio["glucose"] - 4.61) < 0.1
+    assert "creatinine" in bio and abs(bio["creatinine"] - 78.7) < 0.1
+    assert "albumin" in bio and abs(bio["albumin"] - 45.0) < 0.1
+    assert "alp" in bio and abs(bio["alp"] - 55.0) < 0.1
+
+
+def test_parse_labcorp():
+    path = os.path.join("test_samples", "labcorp-cd4.pdf")
+    result = parse_pdf_results(path)
+    assert result is not None
+    assert result["exam_date"] == "2025-01-21"
+    bio = result["biomarkers"]
+    assert "wbc" in bio and abs(bio["wbc"] - 5.4) < 0.1
+    assert "mcv" in bio and abs(bio["mcv"] - 92.0) < 0.1
+    assert "rdw" in bio and abs(bio["rdw"] - 12.7) < 0.1
+    assert "lymph_percent" in bio and abs(bio["lymph_percent"] - 42.0) < 0.1
+
+
+def test_parse_umc():
+    path = os.path.join("test_samples", "pdfco-blood-report.pdf")
+    result = parse_pdf_results(path)
+    assert result is not None
+    assert result["patient_name"] == "Doe, John"
+    assert result["exam_date"] == "2014-02-10"
+    bio = result["biomarkers"]
+    assert "wbc" in bio and abs(bio["wbc"] - 6.9) < 0.1
+    assert "mcv" in bio and abs(bio["mcv"] - 109.6) < 0.1
+    assert "rdw" in bio and abs(bio["rdw"] - 16.0) < 0.1
+    assert "lymph_percent" in bio and abs(bio["lymph_percent"] - 36.0) < 0.1

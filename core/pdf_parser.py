@@ -1,8 +1,63 @@
 import re
 import os
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTTextContainer
+
+LayoutLine = List[Dict[str, Any]]
+
+def _get_layout_lines(pdf_path: str) -> List[LayoutLine]:
+    lines = []
+    for page_layout in extract_pages(pdf_path):
+        elements = []
+        for element in page_layout:
+            if isinstance(element, LTTextContainer):
+                for text_line in element:
+                    text = text_line.get_text().strip()
+                    if text:
+                        elements.append({
+                            'text': text,
+                            'x0': text_line.x0, 'y0': text_line.y0,
+                        })
+        elements.sort(key=lambda e: e['y0'], reverse=True)
+        current_line = []
+        last_y0 = None
+        for el in elements:
+            if last_y0 is None:
+                current_line.append(el)
+                last_y0 = el['y0']
+            elif abs(el['y0'] - last_y0) < 5:
+                current_line.append(el)
+            else:
+                current_line.sort(key=lambda e: e['x0'])
+                lines.append(current_line)
+                current_line = [el]
+                last_y0 = el['y0']
+        if current_line:
+            current_line.sort(key=lambda e: e['x0'])
+            lines.append(current_line)
+    return lines
+
+def _parse_date_from_line(text: str) -> Optional[str]:
+    dt = re.search(r'(\d{2})\.(\d{2})\.(\d{4})', text)
+    if dt:
+        d, m, y = dt.groups()
+        if 1 <= int(d) <= 31 and 1 <= int(m) <= 12:
+            return f"{y}-{m}-{d}"
+    dt = re.search(r'(\d{1,2})/(\d{1,2})/(\d{4})', text)
+    if dt:
+        m, d, y = dt.groups()
+        if 1 <= int(m) <= 12 and 1 <= int(d) <= 31:
+            return f"{y}-{m:0>2}-{d:0>2}"
+    dt = re.search(r'(\d{2})\s+([A-Za-z]{3,9})\s+(\d{4})', text)
+    if dt:
+        from calendar import month_abbr
+        day, mon_str, year = dt.groups()
+        month_map = {m.lower(): i for i, m in enumerate(month_abbr) if m}
+        mon = month_map.get(mon_str.lower()[:3])
+        if mon and 1 <= int(day) <= 31:
+            return f"{year}-{mon:02d}-{int(day):02d}"
+    return None
 
 def _detect_format(text: str) -> str:
     if "GENICA LAB" in text:
@@ -11,42 +66,19 @@ def _detect_format(text: str) -> str:
         return "A"
     if "JOYSTICK" in text or "Високочувствителен CRP" in text:
         return "B"
+    if "DRLOGY" in text:
+        return "D"
+    if "**** HEMATOLOGY ****" in text and "****CHEMISTRY****" in text:
+        return "E"
+    if "University Medical Center" in text and "Complete Blood Count" in text:
+        return "F"
+    if "Labcorp" in text or "Laboratory Corporation" in text:
+        return "G"
     return "A"
 
 def _extract_from_format_a(pdf_path: str) -> Optional[Dict[str, Any]]:
     try:
-        pages_reconstructed = []
-        for page_layout in extract_pages(pdf_path):
-            elements = []
-            for element in page_layout:
-                if isinstance(element, LTTextContainer):
-                    for text_line in element:
-                        text = text_line.get_text().strip()
-                        if text:
-                            elements.append({
-                                'text': text,
-                                'x0': text_line.x0, 'y0': text_line.y0,
-                                'x1': text_line.x1, 'y1': text_line.y1
-                            })
-            elements.sort(key=lambda e: e['y0'], reverse=True)
-            lines = []
-            current_line = []
-            last_y0 = None
-            for el in elements:
-                if last_y0 is None:
-                    current_line.append(el)
-                    last_y0 = el['y0']
-                elif abs(el['y0'] - last_y0) < 5:
-                    current_line.append(el)
-                else:
-                    current_line.sort(key=lambda e: e['x0'])
-                    lines.append(current_line)
-                    current_line = [el]
-                    last_y0 = el['y0']
-            if current_line:
-                current_line.sort(key=lambda e: e['x0'])
-                lines.append(current_line)
-            pages_reconstructed.append(lines)
+        pages_reconstructed = [_get_layout_lines(pdf_path)]
 
         patient_name = None
         exam_date = None
@@ -259,6 +291,342 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
 
+def _extract_from_drlogy(pdf_path: str) -> Optional[Dict[str, Any]]:
+    try:
+        lines = _get_layout_lines(pdf_path)
+
+        patient_name = None
+        exam_date = None
+        biomarkers = {}
+
+        for i, line in enumerate(lines):
+            line_str = " ".join(e['text'] for e in line)
+            ll = line_str.lower()
+
+            if not exam_date:
+                d = _parse_date_from_line(line_str)
+                if d and ("collected on" in ll or "reported on" in ll):
+                    exam_date = d
+
+            if not patient_name and "age :" in ll:
+                prev = lines[i - 1] if i > 0 else None
+                if prev and prev[0]['text'].strip() not in ("", "www.drlogy.com"):
+                    patient_name = prev[0]['text'].strip()
+
+        is_cbc = False
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+            if "complete blood count (cbc)" in line_str.lower():
+                is_cbc = True
+                break
+
+        is_cmp = False
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+            if "comprehensive metabolic panel (cmp)" in line_str.lower():
+                is_cmp = True
+                break
+
+        if is_cbc:
+            cbc_mapping = {
+                'wbc': [r'Total WBC count\s+(\d+)'],
+                'mcv': [r'Mean Corpuscular Volume \(MCV\)\s+(\d+\.?\d*)'],
+                'rdw': [r'RDW\s+(\d+\.?\d*)'],
+                'lymph_percent': [r'Lymphocytes\s+(\d+)'],
+            }
+            for line in lines:
+                line_str = " ".join(e['text'] for e in line)
+                for key, patterns in cbc_mapping.items():
+                    if key in biomarkers:
+                        continue
+                    for pat in patterns:
+                        m = re.search(pat, line_str)
+                        if m:
+                            biomarkers[key] = float(m.group(1))
+                            break
+
+            if "wbc" in biomarkers:
+                biomarkers["wbc"] = round(biomarkers["wbc"] / 1000, 2)
+
+        if is_cmp:
+            for i, line in enumerate(lines):
+                line_str = " ".join(e['text'] for e in line)
+                ll = line_str.lower()
+
+                if "albumin" in ll and "albumin" not in biomarkers:
+                    for j in range(i, min(i + 3, len(lines))):
+                        nxt = " ".join(e['text'] for e in lines[j])
+                        m = re.search(r'(\d+\.?\d*)', nxt)
+                        if m:
+                            val = float(m.group(1))
+                            if 1 <= val <= 6:
+                                biomarkers["albumin"] = round(val * 10, 1)
+                                break
+
+                if "glucose" in ll and "glucose" not in biomarkers:
+                    for j in range(i, min(i + 3, len(lines))):
+                        nxt = " ".join(e['text'] for e in lines[j])
+                        m = re.search(r'(\d+\.?\d*)', nxt)
+                        if m:
+                            val = float(m.group(1))
+                            if 50 <= val <= 400:
+                                biomarkers["glucose"] = round(val / 18, 2)
+                                break
+
+                if ("alkaline phosphatase" in ll or "alk.phosphatase" in ll) and "alp" not in biomarkers:
+                    for j in range(i, min(i + 3, len(lines))):
+                        nxt = " ".join(e['text'] for e in lines[j])
+                        m = re.search(r'(\d+\.?\d*)', nxt)
+                        if m:
+                            val = float(m.group(1))
+                            if 5 <= val <= 200:
+                                biomarkers["alp"] = val
+                                break
+
+                if "creatinine" in ll and "creatinine" not in biomarkers:
+                    for j in range(i, min(i + 3, len(lines))):
+                        nxt = " ".join(e['text'] for e in lines[j])
+                        m = re.search(r'(\d+\.?\d*)', nxt)
+                        if m:
+                            val = float(m.group(1))
+                            if 0.2 <= val <= 3.0:
+                                biomarkers["creatinine"] = round(val * 88.4, 1)
+                                break
+
+        return {
+            'patient_name': patient_name,
+            'exam_date': exam_date,
+            'biomarkers': biomarkers,
+            'egn': None,
+            'dob': None,
+            'age': None,
+        }
+    except Exception:
+        return None
+
+
+def _extract_from_ec3(pdf_path: str) -> Optional[Dict[str, Any]]:
+    try:
+        lines = _get_layout_lines(pdf_path)
+
+        exam_date = None
+        biomarkers = {}
+
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+
+            if not exam_date:
+                d = _parse_date_from_line(line_str)
+                if d:
+                    exam_date = d
+
+        in_hematology = False
+        in_chemistry = False
+
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+            ll = line_str.lower()
+
+            if "**** hematology ****" in ll:
+                in_hematology = True
+                in_chemistry = False
+                continue
+            if "****chemistry****" in ll:
+                in_hematology = False
+                in_chemistry = True
+                continue
+
+            if len(line) >= 2:
+                first = line[0]['text'].strip()
+                second = line[1]['text'].strip()
+
+                if in_hematology:
+                    if first == "WBC" and "wbc" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["wbc"] = float(m.group(1))
+                    elif first == "MCV" and "mcv" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["mcv"] = float(m.group(1))
+                    elif first == "RDW" and "rdw" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["rdw"] = float(m.group(1))
+                    elif "LYMPHOCYTES %" in line_str and "lymph_percent" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            biomarkers["lymph_percent"] = float(m.group(1))
+
+                if in_chemistry:
+                    if first == "ALBUMIN" and "albumin" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            val = float(m.group(1))
+                            if 2 <= val <= 6:
+                                biomarkers["albumin"] = round(val * 10, 1)
+                    elif first == "GLUCOSE" and "glucose" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            val = float(m.group(1))
+                            if 50 <= val <= 400:
+                                biomarkers["glucose"] = round(val / 18, 2)
+                    elif first in ("CREATININE SERUM", "CREATININE") and "creatinine" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            val = float(m.group(1))
+                            if 0.2 <= val <= 3.0:
+                                biomarkers["creatinine"] = round(val * 88.4, 1)
+                    elif first == "ALK.PHOSPHATASE" and "alp" not in biomarkers:
+                        m = re.search(r'(\d+\.?\d*)', second)
+                        if m:
+                            val = float(m.group(1))
+                            if 5 <= val <= 200:
+                                biomarkers["alp"] = val
+
+        return {
+            'patient_name': None,
+            'exam_date': exam_date,
+            'biomarkers': biomarkers,
+            'egn': None,
+            'dob': None,
+            'age': None,
+        }
+    except Exception:
+        return None
+
+
+def _extract_from_umc(pdf_path: str) -> Optional[Dict[str, Any]]:
+    try:
+        lines = _get_layout_lines(pdf_path)
+
+        patient_name = None
+        exam_date = None
+        biomarkers = {}
+
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+            ll = line_str.lower()
+
+            if not patient_name and "name:" in ll:
+                for idx, el in enumerate(line):
+                    if patient_name:
+                        break
+                    t = el['text'].strip()
+                    if t.lower().startswith("name:"):
+                        parts = t.split(":", 1)
+                        if len(parts) > 1 and parts[1].strip():
+                            patient_name = parts[1].strip()
+                        elif idx + 1 < len(line):
+                            val = line[idx + 1]['text'].strip()
+                            if val and not val.startswith(("DOB", "Age", "Patient")):
+                                patient_name = val
+
+            if not exam_date:
+                d = _parse_date_from_line(line_str)
+                if d:
+                    exam_date = d
+
+        for line in lines:
+            if len(line) >= 2:
+                first = line[0]['text'].strip()
+                second = line[1]['text'].strip()
+                ll = first.lower()
+
+                if "white blood cell" in ll and "wbc" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["wbc"] = float(m.group(1))
+                elif "mean cell volume" in ll and "mcv" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["mcv"] = float(m.group(1))
+                elif "red cell dist width" in ll and "rdw" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["rdw"] = float(m.group(1))
+                elif "lymphocyte" in ll and "lymph" in ll and "lymph_percent" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        val = float(m.group(1))
+                        if val <= 100:
+                            biomarkers["lymph_percent"] = val
+
+        return {
+            'patient_name': patient_name,
+            'exam_date': exam_date,
+            'biomarkers': biomarkers,
+            'egn': None,
+            'dob': None,
+            'age': None,
+        }
+    except Exception:
+        return None
+
+
+def _extract_from_labcorp(pdf_path: str) -> Optional[Dict[str, Any]]:
+    try:
+        lines = _get_layout_lines(pdf_path)
+
+        patient_name = None
+        exam_date = None
+        biomarkers = {}
+
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+            ll = line_str.lower()
+
+            if not exam_date:
+                d = _parse_date_from_line(line_str)
+                if d and ("collected" in ll or "reported" in ll or "received" in ll):
+                    exam_date = d
+
+        if not exam_date:
+            for line in lines:
+                line_str = " ".join(e['text'] for e in line)
+                d = _parse_date_from_line(line_str)
+                if d:
+                    exam_date = d
+                    break
+
+        for line in lines:
+            line_str = " ".join(e['text'] for e in line)
+            if len(line) >= 2:
+                first = line[0]['text'].strip()
+                second = line[1]['text'].strip()
+                first_lower = first.lower()
+
+                if "wbc" in first_lower and "wbc" not in biomarkers and "immature" not in first_lower:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["wbc"] = float(m.group(1))
+                elif "mcv" in first_lower and "mcv" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["mcv"] = float(m.group(1))
+                elif "rdw" in first_lower and "rdw" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        biomarkers["rdw"] = float(m.group(1))
+                elif "lymphs" in first_lower and "lymph_percent" not in biomarkers:
+                    m = re.search(r'(\d+\.?\d*)', second)
+                    if m:
+                        val = float(m.group(1))
+                        if val <= 100:
+                            biomarkers["lymph_percent"] = val
+
+        return {
+            'patient_name': patient_name,
+            'exam_date': exam_date,
+            'biomarkers': biomarkers,
+            'egn': None,
+            'dob': None,
+            'age': None,
+        }
+    except Exception:
+        return None
+
+
 def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
     if not os.path.exists(pdf_path):
         return None
@@ -269,6 +637,14 @@ def parse_pdf_results(pdf_path: str) -> Optional[Dict[str, Any]]:
             return _extract_from_format_b(pdf_path)
         elif fmt == "C":
             return _extract_from_format_c(pdf_path)
+        elif fmt == "D":
+            return _extract_from_drlogy(pdf_path)
+        elif fmt == "E":
+            return _extract_from_ec3(pdf_path)
+        elif fmt == "F":
+            return _extract_from_umc(pdf_path)
+        elif fmt == "G":
+            return _extract_from_labcorp(pdf_path)
         else:
             return _extract_from_format_a(pdf_path)
     except Exception:
