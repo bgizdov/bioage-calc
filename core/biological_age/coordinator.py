@@ -22,7 +22,7 @@ class BioAgeCoordinator:
                 continue
             try:
                 result = model.calculate(chronological_age, biomarkers)
-                result["skipped"] = False
+                result.setdefault("skipped", False)
                 results[name] = result
             except Exception as e:
                 results[name] = {"skipped": True, "skip_reason": str(e)}
@@ -36,7 +36,9 @@ class BioAgeCoordinator:
 def create_default_coordinator() -> BioAgeCoordinator:
     from .phenoage import PhenoAgeModel
     from .kdm import KDMModel
+    from .extended import ExtendedModel
     c = BioAgeCoordinator()
     c.register(PhenoAgeModel())
     c.register(KDMModel())
+    c.register(ExtendedModel())
     return c
