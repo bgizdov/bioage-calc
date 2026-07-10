@@ -18,13 +18,26 @@ LAB_RESULTS_SCHEMA = """
         exam_date TEXT UNIQUE NOT NULL,
         glucose REAL, creatinine REAL, alp REAL, wbc REAL,
         lymph_percent REAL, mcv REAL, rdw REAL, albumin REAL, crp REAL,
+        tot_cholesterol REAL, hdl REAL, ldl REAL, triglycerides REAL,
+        hba1c REAL, bun REAL, alt REAL, uric_acid REAL, cystatin_c REAL,
+        sbp REAL, hemoglobin REAL, platelets REAL,
         chronological_age_at_exam REAL,
         calculated_phenoage REAL,
         mortality_risk REAL,
         age_acceleration REAL,
+        kdm_age REAL, kdm_acceleration REAL,
+        extended_age REAL, extended_acceleration REAL, extended_confidence REAL,
         created_at TEXT NOT NULL
     )
 """
+
+NEW_COLUMNS_LAB_RESULTS_V6 = [
+    "tot_cholesterol REAL", "hdl REAL", "ldl REAL", "triglycerides REAL",
+    "hba1c REAL", "bun REAL", "alt REAL", "uric_acid REAL", "cystatin_c REAL",
+    "sbp REAL", "hemoglobin REAL", "platelets REAL",
+    "kdm_age REAL", "kdm_acceleration REAL",
+    "extended_age REAL", "extended_acceleration REAL", "extended_confidence REAL",
+]
 
 SETTINGS_SCHEMA = """
     CREATE TABLE IF NOT EXISTS settings (
@@ -58,7 +71,7 @@ FUNCTIONAL_RESULTS_SCHEMA = """
     )
 """
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 def init_db():
     with get_db_connection() as conn:
@@ -68,13 +81,24 @@ def init_db():
         version = int(row["value"]) if row else 0
 
         if version < SCHEMA_VERSION:
-            conn.execute("DROP TABLE IF EXISTS lab_results")
-            conn.execute(LAB_RESULTS_SCHEMA)
-            try:
-                conn.execute("ALTER TABLE functional_age_results ADD COLUMN unit_system TEXT NOT NULL DEFAULT 'metric'")
-            except Exception:
-                conn.execute("DROP TABLE IF EXISTS functional_age_results")
-                conn.execute(FUNCTIONAL_RESULTS_SCHEMA)
+            if version == 5:
+                for col_def in NEW_COLUMNS_LAB_RESULTS_V6:
+                    try:
+                        conn.execute(f"ALTER TABLE lab_results ADD COLUMN {col_def}")
+                    except Exception:
+                        pass
+                try:
+                    conn.execute("ALTER TABLE functional_age_results ADD COLUMN unit_system TEXT NOT NULL DEFAULT 'metric'")
+                except Exception:
+                    pass
+            else:
+                conn.execute("DROP TABLE IF EXISTS lab_results")
+                conn.execute(LAB_RESULTS_SCHEMA)
+                try:
+                    conn.execute("ALTER TABLE functional_age_results ADD COLUMN unit_system TEXT NOT NULL DEFAULT 'metric'")
+                except Exception:
+                    conn.execute("DROP TABLE IF EXISTS functional_age_results")
+                    conn.execute(FUNCTIONAL_RESULTS_SCHEMA)
             conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
             conn.commit()
         else:
@@ -89,27 +113,41 @@ def save_result(
     calculated_phenoage: float,
     mortality_risk: float,
     age_acceleration: float,
+    *,
+    tot_cholesterol=None, hdl=None, ldl=None, triglycerides=None,
+    hba1c=None, bun=None, alt=None, uric_acid=None, cystatin_c=None,
+    sbp=None, hemoglobin=None, platelets=None,
+    kdm_age=None, kdm_acceleration=None,
+    extended_age=None, extended_acceleration=None, extended_confidence=None,
 ) -> int:
     created_at = datetime.now().isoformat()
     with get_db_connection() as conn:
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                """
+            cursor.execute("""
                 INSERT INTO lab_results (
                     file_name, file_hash, exam_date,
                     glucose, creatinine, alp, wbc, lymph_percent, mcv, rdw, albumin, crp,
-                    chronological_age_at_exam, calculated_phenoage, mortality_risk, age_acceleration, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    file_name, file_hash, exam_date,
-                    biomarkers["glucose"], biomarkers["creatinine"], biomarkers["alp"],
-                    biomarkers["wbc"], biomarkers["lymph_percent"], biomarkers["mcv"],
-                    biomarkers["rdw"], biomarkers["albumin"], biomarkers["crp"],
-                    chronological_age_at_exam, calculated_phenoage, mortality_risk, age_acceleration, created_at
-                )
-            )
+                    tot_cholesterol, hdl, ldl, triglycerides, hba1c, bun, alt, uric_acid, cystatin_c,
+                    sbp, hemoglobin, platelets,
+                    chronological_age_at_exam, calculated_phenoage, mortality_risk, age_acceleration,
+                    kdm_age, kdm_acceleration,
+                    extended_age, extended_acceleration, extended_confidence,
+                    created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                file_name, file_hash, exam_date,
+                biomarkers.get("glucose"), biomarkers.get("creatinine"), biomarkers.get("alp"),
+                biomarkers.get("wbc"), biomarkers.get("lymph_percent"), biomarkers.get("mcv"),
+                biomarkers.get("rdw"), biomarkers.get("albumin"), biomarkers.get("crp"),
+                tot_cholesterol, hdl, ldl, triglycerides,
+                hba1c, bun, alt, uric_acid, cystatin_c,
+                sbp, hemoglobin, platelets,
+                chronological_age_at_exam, calculated_phenoage, mortality_risk, age_acceleration,
+                kdm_age, kdm_acceleration,
+                extended_age, extended_acceleration, extended_confidence,
+                created_at,
+            ))
             conn.commit()
             return cursor.lastrowid
         except sqlite3.IntegrityError:

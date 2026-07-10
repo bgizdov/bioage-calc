@@ -77,6 +77,17 @@ def test_get_functional_all():
     assert len(results) >= 0
 
 
+def test_db_has_new_biomarker_columns():
+    conn = get_db_connection()
+    cursor = conn.execute("PRAGMA table_info(lab_results)")
+    columns = {row["name"] for row in cursor.fetchall()}
+    conn.close()
+    assert "tot_cholesterol" in columns
+    assert "hba1c" in columns
+    assert "kdm_age" in columns
+    assert "extended_age" in columns
+
+
 def test_get_functional_latest():
     save_functional_result(
         test_date="2026-07-10",
