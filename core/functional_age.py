@@ -35,8 +35,8 @@ TESTS = {
     },
     "grip_strength": {
         "higher_is_better": True,
-        "male": [(18, 110), (25, 110), (35, 110), (45, 103), (55, 97), (65, 88), (75, 76)],
-        "female": [(18, 68), (25, 68), (35, 68), (45, 66), (55, 62), (65, 55), (75, 48)],
+        "male": [(18, 56), (25, 54), (35, 52.5), (45, 52), (55, 48.63), (65, 44), (75, 38)],
+        "female": [(18, 31), (25, 31), (35, 31), (45, 30), (55, 28), (65, 25), (75, 22)],
     },
     "sit_and_reach": {
         "higher_is_better": True,
@@ -59,22 +59,26 @@ TESTS = {
 def to_internal(test_name: str, value: float, unit_system: str) -> float:
     if unit_system == "metric":
         if test_name == "grip_strength":
-            return value / LB_TO_KG
+            return value
         if test_name == "sit_and_reach":
             return value / IN_TO_CM
         if test_name == "reaction_time":
             return value / SEC_TO_MS
+    elif test_name == "grip_strength":
+        return value * LB_TO_KG
     return value
 
 
 def from_internal(test_name: str, value: float, unit_system: str) -> float:
     if unit_system == "metric":
         if test_name == "grip_strength":
-            return value * LB_TO_KG
+            return value
         if test_name == "sit_and_reach":
             return value * IN_TO_CM
         if test_name == "reaction_time":
             return value * SEC_TO_MS
+    elif test_name == "grip_strength":
+        return value / LB_TO_KG
     return value
 
 

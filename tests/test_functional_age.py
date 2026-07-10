@@ -32,7 +32,7 @@ def test_whtr_male_healthy():
 
 
 def test_grip_male_average():
-    age = calculate_test_age("grip_strength", 100, "male")
+    age = calculate_test_age("grip_strength", 50, "male")
     assert 45.0 <= age <= 55.0
 
 

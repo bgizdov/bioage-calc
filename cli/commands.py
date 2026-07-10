@@ -423,7 +423,7 @@ def calculate(imperial):
     test_date = Prompt.ask("Test date (YYYY-MM-DD)", default=default_date)
 
     console.print("\n[bold]1. Continuous Push-Ups[/bold] — [dim]Measures upper body strength & endurance. Associated with lower cardiovascular disease risk.[/dim]")
-    pushups = FloatPrompt.ask("Push-ups (reps)", default=prev["pushups"] if prev else ...)
+    pushups = FloatPrompt.ask("Push-ups (reps)", default=float(prev["pushups"]) if prev and prev["pushups"] is not None else ...)
 
     console.print("\n[bold]2. Sit Rise Test[/bold] — [dim]Measures flexibility, strength & balance. Predictor of all-cause mortality (Araújo et al. 2019).[/dim]")
     sit_rise = FloatPrompt.ask("Sit Rise Test (score 0-10)", default=prev["sit_rise_score"] if prev else ...)
