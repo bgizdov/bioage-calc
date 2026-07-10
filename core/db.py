@@ -33,7 +33,32 @@ SETTINGS_SCHEMA = """
     )
 """
 
-SCHEMA_VERSION = 3
+FUNCTIONAL_RESULTS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS functional_age_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        test_date TEXT UNIQUE NOT NULL,
+        sex TEXT NOT NULL,
+        pushups INTEGER,
+        pushups_age REAL,
+        sit_rise_score REAL,
+        sit_rise_age REAL,
+        whtr REAL,
+        whtr_age REAL,
+        grip_strength REAL,
+        grip_age REAL,
+        sit_and_reach REAL,
+        sit_reach_age REAL,
+        one_leg_stand REAL,
+        one_leg_age REAL,
+        reaction_time REAL,
+        reaction_age REAL,
+        functional_age REAL,
+        unit_system TEXT NOT NULL DEFAULT 'metric',
+        created_at TEXT NOT NULL
+    )
+"""
+
+SCHEMA_VERSION = 5
 
 def init_db():
     with get_db_connection() as conn:
@@ -45,8 +70,15 @@ def init_db():
         if version < SCHEMA_VERSION:
             conn.execute("DROP TABLE IF EXISTS lab_results")
             conn.execute(LAB_RESULTS_SCHEMA)
+            try:
+                conn.execute("ALTER TABLE functional_age_results ADD COLUMN unit_system TEXT NOT NULL DEFAULT 'metric'")
+            except Exception:
+                conn.execute("DROP TABLE IF EXISTS functional_age_results")
+                conn.execute(FUNCTIONAL_RESULTS_SCHEMA)
             conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
             conn.commit()
+        else:
+            conn.execute(FUNCTIONAL_RESULTS_SCHEMA)
 
 def save_result(
     file_name: str,
@@ -137,3 +169,73 @@ def get_or_init_dob(parsed: Dict[str, Any]) -> Optional[str]:
         except ValueError:
             pass
     return None
+
+
+def save_functional_result(
+    test_date: str, sex: str,
+    pushups=None, pushups_age=None,
+    sit_rise_score=None, sit_rise_age=None,
+    whtr=None, whtr_age=None,
+    grip_strength=None, grip_age=None,
+    sit_and_reach=None, sit_reach_age=None,
+    one_leg_stand=None, one_leg_age=None,
+    reaction_time=None, reaction_age=None,
+    functional_age=None,
+    unit_system="metric",
+) -> int:
+    created_at = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """INSERT INTO functional_age_results (
+                test_date, sex,
+                pushups, pushups_age,
+                sit_rise_score, sit_rise_age,
+                whtr, whtr_age,
+                grip_strength, grip_age,
+                sit_and_reach, sit_reach_age,
+                one_leg_stand, one_leg_age,
+                reaction_time, reaction_age,
+                functional_age, unit_system, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(test_date) DO UPDATE SET
+                sex=excluded.sex,
+                pushups=excluded.pushups, pushups_age=excluded.pushups_age,
+                sit_rise_score=excluded.sit_rise_score, sit_rise_age=excluded.sit_rise_age,
+                whtr=excluded.whtr, whtr_age=excluded.whtr_age,
+                grip_strength=excluded.grip_strength, grip_age=excluded.grip_age,
+                sit_and_reach=excluded.sit_and_reach, sit_reach_age=excluded.sit_reach_age,
+                one_leg_stand=excluded.one_leg_stand, one_leg_age=excluded.one_leg_age,
+                reaction_time=excluded.reaction_time, reaction_age=excluded.reaction_age,
+                functional_age=excluded.functional_age,
+                unit_system=excluded.unit_system,
+                created_at=excluded.created_at""",
+            (
+                test_date, sex,
+                pushups, pushups_age,
+                sit_rise_score, sit_rise_age,
+                whtr, whtr_age,
+                grip_strength, grip_age,
+                sit_and_reach, sit_reach_age,
+                one_leg_stand, one_leg_age,
+                reaction_time, reaction_age,
+                functional_age, unit_system, created_at,
+            )
+        )
+        conn.commit()
+        return 1
+
+
+def get_functional_all() -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM functional_age_results ORDER BY test_date DESC")
+        return [dict(row) for row in cursor.fetchall()]
+
+
+def get_functional_latest() -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM functional_age_results ORDER BY test_date DESC LIMIT 1")
+        row = cursor.fetchone()
+        return dict(row) if row else None

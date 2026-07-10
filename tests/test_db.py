@@ -1,6 +1,6 @@
 import pytest
 import os
-from core.db import get_db_connection, init_db, save_result, get_all, get_latest, get_setting, set_setting
+from core.db import get_db_connection, init_db, save_result, get_all, get_latest, get_setting, set_setting, save_functional_result, get_functional_all, get_functional_latest
 
 DB_PATH = "test_phenoage.db"
 
@@ -54,3 +54,43 @@ def test_settings():
     set_setting("date_of_birth", "1984-05-02")
     assert get_setting("date_of_birth") == "1984-05-02"
     assert get_setting("nonexistent") is None
+
+
+def test_save_functional_result():
+    row_id = save_functional_result(
+        test_date="2026-07-10",
+        sex="male",
+        pushups=20, pushups_age=28.0,
+        sit_rise_score=8.5, sit_rise_age=35.0,
+        whtr=0.50, whtr_age=40.0,
+        grip_strength=100, grip_age=45.0,
+        sit_and_reach=17, sit_reach_age=42.0,
+        one_leg_stand=10, one_leg_age=44.0,
+        reaction_time=0.25, reaction_age=38.0,
+        functional_age=38.9,
+    )
+    assert row_id > 0
+
+
+def test_get_functional_all():
+    results = get_functional_all()
+    assert len(results) >= 0
+
+
+def test_get_functional_latest():
+    save_functional_result(
+        test_date="2026-07-10",
+        sex="male",
+        pushups=20, pushups_age=28.0,
+        sit_rise_score=8.5, sit_rise_age=35.0,
+        whtr=0.50, whtr_age=40.0,
+        grip_strength=100, grip_age=45.0,
+        sit_and_reach=17, sit_reach_age=42.0,
+        one_leg_stand=10, one_leg_age=44.0,
+        reaction_time=0.25, reaction_age=38.0,
+        functional_age=38.9,
+    )
+    latest = get_functional_latest()
+    assert latest is not None
+    assert "functional_age" in latest
+    assert abs(latest["functional_age"] - 38.9) < 0.01

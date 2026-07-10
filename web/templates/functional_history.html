@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+
+<h2>Functional Age History</h2>
+
+{% if results %}
+<table>
+    <thead>
+        <tr>
+            <th>Date</th>
+            <th>Sex</th>
+            <th>Push-ups</th>
+            <th>Sit Rise</th>
+            <th>WHtR</th>
+            <th>Grip</th>
+            <th>S&R</th>
+            <th>1-Leg</th>
+            <th>React</th>
+            <th>Func Age</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in results %}
+        <tr>
+            <td>{{ r.test_date }}</td>
+            <td>{{ r.sex }}</td>
+            <td>{{ r.pushups }}</td>
+            <td>{{ "%.1f"|format(r.sit_rise_score) }}</td>
+            <td>{{ "%.2f"|format(r.whtr) }}</td>
+            <td>{{ "%.0f"|format(r.grip_strength) }}</td>
+            <td>{{ "%.1f"|format(r.sit_and_reach) }}</td>
+            <td>{{ "%.1f"|format(r.one_leg_stand) }}</td>
+            <td>{{ "%.0f"|format(r.reaction_time) }}</td>
+            <td><strong>{{ "%.1f"|format(r.functional_age) }}</strong></td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No functional age results yet. <a href="/functional-age">Take the tests</a> to get started.</p>
+{% endif %}
+
+{% endblock %}

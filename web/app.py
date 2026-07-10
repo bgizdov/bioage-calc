@@ -6,9 +6,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
 
-from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_result, get_all, get_latest
+from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_result, get_all, get_latest, save_functional_result, get_functional_all, get_functional_latest
 from core.pdf_parser import parse_pdf_results
 from core.calculator import calculate_phenoage, calculate_age_at
+from core.functional_age import calculate_functional_age
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -180,4 +181,69 @@ async def history(request: Request):
         "ref_plus_10": ref_plus_10,
         "ref_plus_20": ref_plus_20,
         "projected_ages": projected_ages,
+    })
+
+
+@app.get("/functional-age", response_class=HTMLResponse)
+async def functional_age_form(request: Request):
+    today = datetime.today().strftime("%Y-%m-%d")
+    latest = get_functional_latest()
+    return templates.TemplateResponse(request, "functional_age.html", {
+        "today": today,
+        "latest": latest,
+    })
+
+
+@app.post("/functional-age/calculate", response_class=HTMLResponse)
+async def functional_age_calculate(
+    request: Request,
+    sex: str = Form(...),
+    test_date: str = Form(...),
+    pushups: float = Form(...),
+    sit_rise: float = Form(...),
+    whtr: float = Form(...),
+    grip_strength: float = Form(...),
+    sit_and_reach: float = Form(...),
+    one_leg_stand: float = Form(...),
+    reaction_time: float = Form(...),
+    unit_system: str = Form("metric"),
+):
+    test_values = {
+        "pushups": pushups,
+        "sit_rise": sit_rise,
+        "whtr": whtr,
+        "grip_strength": grip_strength,
+        "sit_and_reach": sit_and_reach,
+        "one_leg_stand": one_leg_stand,
+        "reaction_time": reaction_time,
+    }
+    result = calculate_functional_age(test_values, sex, unit_system)
+
+    save_functional_result(
+        test_date, sex,
+        pushups=int(pushups), pushups_age=result["pushups"]["test_age"],
+        sit_rise_score=sit_rise, sit_rise_age=result["sit_rise"]["test_age"],
+        whtr=whtr, whtr_age=result["whtr"]["test_age"],
+        grip_strength=result["grip_strength"]["raw"], grip_age=result["grip_strength"]["test_age"],
+        sit_and_reach=result["sit_and_reach"]["raw"], sit_reach_age=result["sit_and_reach"]["test_age"],
+        one_leg_stand=one_leg_stand, one_leg_age=result["one_leg_stand"]["test_age"],
+        reaction_time=result["reaction_time"]["raw"], reaction_age=result["reaction_time"]["test_age"],
+        functional_age=result["functional_age"],
+        unit_system=unit_system,
+    )
+
+    return templates.TemplateResponse(request, "_functional_result.html", {
+        "results": result,
+        "functional_age": result["functional_age"],
+        "test_count": result["test_count"],
+        "test_date": test_date,
+        "unit_system": unit_system,
+    })
+
+
+@app.get("/functional-history", response_class=HTMLResponse)
+async def functional_history(request: Request):
+    results = get_functional_all()
+    return templates.TemplateResponse(request, "functional_history.html", {
+        "results": results,
     })

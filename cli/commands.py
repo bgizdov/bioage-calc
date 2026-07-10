@@ -8,9 +8,10 @@ from rich.prompt import Prompt, FloatPrompt, Confirm
 from rich.panel import Panel
 from rich.table import Table
 
-from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_result, get_all, get_latest
+from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_result, get_all, get_latest, save_functional_result, get_functional_all, get_functional_latest
 from core.pdf_parser import parse_pdf_results
 from core.calculator import calculate_phenoage, expected_death_age, calculate_age_at
+from core.functional_age import calculate_functional_age
 
 console = Console()
 
@@ -206,11 +207,6 @@ def scan(directory):
 def report():
     """Display report of all lab results."""
     results = get_all()
-
-    if not results:
-        console.print("[bold yellow]No results yet. Run [cyan]scan[/cyan] first.[/bold yellow]")
-        return
-
     latest = get_latest()
     dob = get_setting("date_of_birth")
 
@@ -291,49 +287,76 @@ def report():
             title=f"[bold cyan]Latest Biomarkers ({latest['exam_date']})[/bold cyan]"
         ))
 
-    table = Table(
-        title="PhenoAge Progression",
-        header_style="bold magenta", border_style="dim",
-    )
-    table.add_column("Date", style="cyan", width=11)
-    table.add_column("Chrono", justify="right", width=6)
-    table.add_column("Pheno", justify="right", width=5)
-    table.add_column("Accel", justify="right", width=5)
-    table.add_column("Bar", no_wrap=True)
-
-    def add_row(t, label, chron, pheno, accel):
-        ac = "red" if accel > 0 else "green"
-        as_ = "+" if accel > 0 else ""
-        cb = bar(chron, max_val, "cyan")
-        t.add_row(
-            label,
-            f"{chron:.1f}",
-            f"{pheno:.1f}",
-            f"[{ac}]{as_}{accel:.1f}[/{ac}]",
-            f"{cb} [magenta]{pheno:.1f}[/magenta]",
-        )
-
     if results:
+        table = Table(
+            title="PhenoAge Progression",
+            header_style="bold magenta", border_style="dim",
+        )
+        table.add_column("Date", style="cyan", width=11)
+        table.add_column("Chrono", justify="right", width=6)
+        table.add_column("Pheno", justify="right", width=5)
+        table.add_column("Accel", justify="right", width=5)
+        table.add_column("Bar", no_wrap=True)
+
+        def add_row(t, label, chron, pheno, accel):
+            ac = "red" if accel > 0 else "green"
+            as_ = "+" if accel > 0 else ""
+            cb = bar(chron, max_val, "cyan")
+            t.add_row(
+                label,
+                f"{chron:.1f}",
+                f"{pheno:.1f}",
+                f"[{ac}]{as_}{accel:.1f}[/{ac}]",
+                f"{cb} [magenta]{pheno:.1f}[/magenta]",
+            )
+
         sorted_r = sorted(results, key=lambda x: x["exam_date"])
         for e in sorted_r:
             add_row(table, e["exam_date"], e["chronological_age_at_exam"],
                     e["calculated_phenoage"], e["age_acceleration"])
 
-    if current:
-        add_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
-                current["age_acceleration"])
+        if current:
+            add_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
+                    current["age_acceleration"])
 
-    if future:
-        add_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
-                future["age_acceleration"])
+        if future:
+            add_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
+                    future["age_acceleration"])
 
-    if future20:
-        add_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
-                future20["age_acceleration"])
+        if future20:
+            add_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
+                    future20["age_acceleration"])
 
-    console.print(table)
-    if death_age:
-        console.print(f"[dim]Exp. death age (biomarkers held constant): {death_age:.1f}y[/dim]")
+        console.print(table)
+        if death_age:
+            console.print(f"[dim]Exp. death age (biomarkers held constant): {death_age:.1f}y[/dim]")
+
+    functional_results = get_functional_all()
+    if functional_results:
+        ftable = Table(title="Functional Age Results", header_style="bold cyan", border_style="dim")
+        ftable.add_column("Date", style="cyan", width=11)
+        ftable.add_column("Sex", width=5)
+        ftable.add_column("Func Age", justify="right", width=8)
+        ftable.add_column("Push-ups", justify="right", width=8)
+        ftable.add_column("Sit Rise", justify="right", width=8)
+        ftable.add_column("WHtR", justify="right", width=5)
+        ftable.add_column("Grip", justify="right", width=5)
+        ftable.add_column("S&R", justify="right", width=5)
+        ftable.add_column("1-Leg", justify="right", width=5)
+        ftable.add_column("React", justify="right", width=5)
+        for r in sorted(functional_results, key=lambda x: x["test_date"]):
+            ftable.add_row(
+                r["test_date"], r["sex"],
+                f"{r['functional_age']:.1f}",
+                str(r["pushups"]),
+                f"{r['sit_rise_score']:.1f}",
+                f"{r['whtr']:.2f}",
+                f"{r['grip_strength']:.0f}",
+                f"{r['sit_and_reach']:.1f}",
+                f"{r['one_leg_stand']:.1f}",
+                f"{r['reaction_time']:.0f}",
+            )
+        console.print(ftable)
 
     console.print("")
     console.print(Panel(DISCLAIMER_TEXT, title="[bold yellow]Disclaimer[/bold yellow]"))
@@ -367,6 +390,170 @@ def serve():
     import uvicorn
     console.print("[bold green]Starting PhenoAge Web UI...[/bold green]")
     uvicorn.run("web.app:app", host="127.0.0.1", port=8000, reload=True)
+
+
+@main.group()
+def functional():
+    """Calculate functional age or view history."""
+    pass
+
+
+@functional.command()
+@click.option("--imperial", is_flag=True, help="Use imperial units (lbs, inches) instead of metric")
+def calculate(imperial):
+    """Calculate functional age from 7 at-home fitness tests."""
+    unit_system = "imperial" if imperial else "metric"
+    unit_label_map = {"metric": {"grip": "kg", "reach": "cm", "reaction": "ms"}, "imperial": {"grip": "lbs", "reach": "in", "reaction": "sec"}}
+    u = unit_label_map[unit_system]
+
+    console.print(Panel.fit("[bold green]Functional Age Calculator[/bold green]",
+                            subtitle="Based on Blueprint Bioage Fitness Tests"))
+    console.print(f"[dim]Instructions at: https://blueprint.bryanjohnson.com/blogs/news/measure-your-bioage-at-home[/dim]")
+    console.print(f"[dim]Units: [bold]{unit_system.upper()}[/bold][/dim]\n")
+
+    prev = get_functional_latest()
+
+    default_sex = prev["sex"] if prev else "male"
+    default_date = datetime.today().strftime("%Y-%m-%d")
+
+    sex = Prompt.ask("Sex", choices=["male", "female"], default=default_sex)
+    test_date = Prompt.ask("Test date (YYYY-MM-DD)", default=default_date)
+
+    console.print("\n[bold]1. Continuous Push-Ups[/bold] — [dim]Measures upper body strength & endurance. Associated with lower cardiovascular disease risk.[/dim]")
+    pushups = FloatPrompt.ask("Push-ups (reps)", default=prev["pushups"] if prev else ...)
+
+    console.print("\n[bold]2. Sit Rise Test[/bold] — [dim]Measures flexibility, strength & balance. Predictor of all-cause mortality (Araújo et al. 2019).[/dim]")
+    sit_rise = FloatPrompt.ask("Sit Rise Test (score 0-10)", default=prev["sit_rise_score"] if prev else ...)
+
+    console.print("\n[bold]3. Waist-to-Height Ratio[/bold] — [dim]Waist ÷ Height. Proxy for visceral fat. Healthy target: < 0.5[/dim]")
+    whtr = FloatPrompt.ask("Waist-to-Height Ratio", default=prev["whtr"] if prev else ...)
+
+    console.print(f"\n[bold]4. Grip Strength[/bold] — [dim]Best reading from dynamometer, any hand. Strongly linked to lower mortality (NHANES).[/dim]")
+    grip = FloatPrompt.ask(f"Grip Strength ({u['grip']}, best reading)", default=prev["grip_strength"] if prev else ...)
+
+    console.print("\n[bold]5. Sit and Reach (YMCA)[/bold] — [dim]Measures lower back & hamstring flexibility. Key for injury prevention.[/dim]")
+    sit_reach = FloatPrompt.ask(f"Sit and Reach ({u['reach']})", default=prev["sit_and_reach"] if prev else ...)
+
+    console.print("\n[bold]6. One-Leg Stand (Eyes Closed)[/bold] — [dim]Measures balance. 5s+ predicts lower fall risk, 10s+ predicts survival.[/dim]")
+    one_leg = FloatPrompt.ask("One-Leg Stand, eyes closed (seconds)", default=prev["one_leg_stand"] if prev else ...)
+
+    console.print("\n[bold]7. Reaction Time (Lights Out)[/bold] — [dim]Quickness of response. Slower time linked to higher mortality risk.[/dim]")
+    reaction = FloatPrompt.ask(f"Reaction Time, Lights Out ({u['reaction']})", default=prev["reaction_time"] if prev else ...)
+
+    test_values = {
+        "pushups": pushups,
+        "sit_rise": sit_rise,
+        "whtr": whtr,
+        "grip_strength": grip,
+        "sit_and_reach": sit_reach,
+        "one_leg_stand": one_leg,
+        "reaction_time": reaction,
+    }
+
+    result = calculate_functional_age(test_values, sex, unit_system)
+
+    dob = get_setting("date_of_birth")
+    chrono_age = calculate_age_at(dob, test_date) if dob else None
+
+    table = Table(title="Per-Test Age Equivalents", border_style="cyan")
+    table.add_column("Test", style="cyan")
+    table.add_column("Value", justify="right")
+    if chrono_age is not None:
+        table.add_column("Delta", justify="right")
+    table.add_column("Age Eq.", justify="right")
+
+    ul = unit_label_map[unit_system]
+    test_labels = {
+        "pushups": "Push-ups (reps)",
+        "sit_rise": "Sit Rise (0-10)",
+        "whtr": "Waist-Height Ratio",
+        "grip_strength": f"Grip Strength ({ul['grip']})",
+        "sit_and_reach": f"Sit & Reach ({ul['reach']})",
+        "one_leg_stand": "One-Leg Stand (s)",
+        "reaction_time": f"Reaction Time ({ul['reaction']})",
+    }
+
+    for key, label in test_labels.items():
+        entry = result[key]
+        age = entry["test_age"]
+        if chrono_age is not None:
+            delta = age - chrono_age
+            delta_str = f"{delta:+.1f} yrs"
+            table.add_row(label, f"{entry['raw']}", delta_str, f"{age:.1f}")
+        else:
+            table.add_row(label, f"{entry['raw']}", f"{age:.1f} yrs")
+
+    console.print(table)
+    if chrono_age is not None:
+        delta = result["functional_age"] - chrono_age
+        console.print(Panel(
+            f"[bold]Your Functional Age:[/bold] [cyan]{result['functional_age']:.1f}[/cyan] years "
+            f"([{'red' if delta > 0 else 'green'}]{delta:+.1f} yrs[/{'red' if delta > 0 else 'green'}] vs "
+            f"chronological {chrono_age:.1f}) "
+            f"(based on {result['test_count']} tests)",
+            border_style="green"
+        ))
+    else:
+        console.print(Panel(
+            f"[bold]Your Functional Age:[/bold] [cyan]{result['functional_age']:.1f}[/cyan] years "
+            f"(based on {result['test_count']} tests)",
+            border_style="green"
+        ))
+        console.print("[dim]Set date of birth with [bold]phenoage report[/bold] to see +/- delta.[/dim]")
+
+    saved = save_functional_result(
+        test_date, sex,
+        pushups=int(pushups), pushups_age=result["pushups"]["test_age"],
+        sit_rise_score=sit_rise, sit_rise_age=result["sit_rise"]["test_age"],
+        whtr=whtr, whtr_age=result["whtr"]["test_age"],
+        grip_strength=result["grip_strength"]["raw"], grip_age=result["grip_strength"]["test_age"],
+        sit_and_reach=result["sit_and_reach"]["raw"], sit_reach_age=result["sit_and_reach"]["test_age"],
+        one_leg_stand=one_leg, one_leg_age=result["one_leg_stand"]["test_age"],
+        reaction_time=reaction, reaction_age=result["reaction_time"]["test_age"],
+        functional_age=result["functional_age"],
+    )
+
+    if saved > 0:
+        console.print("[green]Result saved.[/green]")
+    else:
+        console.print("[yellow]Date already recorded. Not saved.[/yellow]")
+
+
+@functional.command(name="list")
+def functional_list():
+    """List all saved functional age results."""
+    results = get_functional_all()
+    if not results:
+        console.print("[yellow]No functional age results recorded yet.[/yellow]")
+        console.print("Run [bold]phenoage functional calculate[/bold] to get started.")
+        return
+
+    table = Table(title="Functional Age History", border_style="cyan")
+    table.add_column("Date", style="cyan")
+    table.add_column("Sex")
+    table.add_column("Push-ups", justify="right")
+    table.add_column("Sit Rise", justify="right")
+    table.add_column("WHtR", justify="right")
+    table.add_column("Grip", justify="right")
+    table.add_column("S&R", justify="right")
+    table.add_column("1-Leg", justify="right")
+    table.add_column("React", justify="right")
+    table.add_column("Func Age", justify="right", style="bold")
+
+    for r in results:
+        table.add_row(
+            r["test_date"], r["sex"],
+            str(r["pushups"]),
+            f"{r['sit_rise_score']:.1f}",
+            f"{r['whtr']:.2f}",
+            f"{r['grip_strength']:.0f}",
+            f"{r['sit_and_reach']:.1f}",
+            f"{r['one_leg_stand']:.1f}",
+            f"{r['reaction_time']:.2f}",
+            f"{r['functional_age']:.1f}",
+        )
+
+    console.print(table)
 
 
 if __name__ == "__main__":

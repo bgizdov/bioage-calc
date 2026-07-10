@@ -1,0 +1,84 @@
+<div id="result">
+    <article>
+        <h3>Your Functional Age</h3>
+        <p>Test Date: <strong>{{ test_date }}</strong></p>
+
+        <div class="current-status">
+            <div class="label">Composite Functional Age</div>
+            <div class="value {% if functional_age > 50 %}accel-positive{% else %}accel-negative{% endif %}">
+                {{ "%.1f"|format(functional_age) }} years
+            </div>
+            <small>Based on {{ test_count }} tests</small>
+        </div>
+
+        <table>
+            <thead>
+                <tr><th>Test</th><th>Value</th><th>Age Equivalent</th></tr>
+            </thead>
+            <tbody>
+                {% set test_labels = {
+                    "pushups": "Push-ups",
+                    "sit_rise": "Sit Rise",
+                    "whtr": "Waist-Height Ratio",
+                    "grip_strength": "Grip Strength",
+                    "sit_and_reach": "Sit & Reach",
+                    "one_leg_stand": "One-Leg Stand",
+                    "reaction_time": "Reaction Time"
+                } %}
+                {% for key, label in test_labels.items() %}
+                <tr>
+                    <td>{{ label }}</td>
+                    <td>{{ results[key]["raw"] }}</td>
+                    <td>{{ "%.1f"|format(results[key]["test_age"]) }} years</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <div class="chart-container" style="max-width: 600px; margin: 1rem 0;">
+            <canvas id="functionalAgeChart"></canvas>
+        </div>
+        <script>
+        (function() {
+            var labels = [];
+            var ages = [];
+            {% set chart_tests = {
+                "pushups": "Push-ups",
+                "sit_rise": "Sit Rise",
+                "whtr": "Waist-Height",
+                "grip_strength": "Grip",
+                "sit_and_reach": "Sit & Reach",
+                "one_leg_stand": "Balance",
+                "reaction_time": "Reaction"
+            } %}
+            {% for key, label in chart_tests.items() %}
+            labels.push("{{ label }}");
+            ages.push({{ "%.1f"|format(results[key]["test_age"]) }});
+            {% endfor %}
+            var ctx = document.getElementById('functionalAgeChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Age Equivalent',
+                        data: ages,
+                        backgroundColor: ages.map(function(a) { return a > 50 ? 'rgba(200, 50, 50, 0.7)' : 'rgba(50, 180, 50, 0.7)'; }),
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Age (years)' }
+                        }
+                    }
+                }
+            });
+        })();
+        </script>
+
+        <a href="/functional-age" role="button" class="secondary">Enter Another Test</a>
+    </article>
+</div>

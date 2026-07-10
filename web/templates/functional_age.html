@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block content %}
+
+<h2>Functional Age Calculator</h2>
+<p>Enter your results from the 7 Blueprint Bioage Fitness Tests. Your functional age will be calculated based on population norms for your sex and age group.</p>
+<p><small>Test instructions: <a href="https://blueprint.bryanjohnson.com/blogs/news/measure-your-bioage-at-home" target="_blank">Measure Your Bioage at Home</a></small></p>
+
+<form hx-post="/functional-age/calculate" hx-target="#result" hx-swap="outerHTML">
+    <label for="sex">Sex</label>
+    <select name="sex" required>
+        <option value="male"{% if latest and latest.sex == 'male' %} selected{% endif %}>Male</option>
+        <option value="female"{% if latest and latest.sex == 'female' %} selected{% endif %}>Female</option>
+    </select>
+
+    <label for="test_date">Test Date</label>
+    <input type="date" name="test_date" value="{{ today }}" required>
+
+    <label for="unit_system">Units</label>
+    <select name="unit_system" id="unit_system" onchange="updateUnits()">
+        <option value="metric"{% if latest and latest.unit_system == 'metric' %} selected{% endif %}>Metric</option>
+        <option value="imperial"{% if latest and latest.unit_system == 'imperial' %} selected{% endif %}>Imperial</option>
+    </select>
+
+    <fieldset>
+        <legend>Test Results</legend>
+
+        <details>
+            <summary>1. Continuous Push-Ups — upper body strength & endurance</summary>
+            <p>Associated with lower cardiovascular disease risk. Max consecutive reps with good form, chest to floor.</p>
+        </details>
+        <label>
+            Push-ups (reps)
+            <input type="number" name="pushups" min="0" step="1" placeholder="e.g. 20" value="{{ latest.pushups if latest else '' }}" required>
+        </label>
+
+        <details>
+            <summary>2. Sit Rise Test — flexibility, strength & balance</summary>
+            <p>Score 0-10 based on support used to sit and rise from floor. Predictor of all-cause mortality (Araújo et al. 2019). 10 = perfect, no support used.</p>
+        </details>
+        <label>
+            Sit Rise Test (score 0-10)
+            <input type="number" name="sit_rise" min="0" max="10" step="0.5" placeholder="e.g. 8.5" value="{{ latest.sit_rise_score if latest else '' }}" required>
+        </label>
+
+        <details>
+            <summary>3. Waist-to-Height Ratio — visceral fat indicator</summary>
+            <p>Waist ÷ Height. More predictive of years of life lost than BMI. Healthy target: &lt; 0.5.</p>
+        </details>
+        <label>
+            Waist-to-Height Ratio
+            <input type="number" name="whtr" min="0.3" max="1.0" step="0.01" placeholder="e.g. 0.50" value="{{ latest.whtr if latest else '' }}" required>
+        </label>
+
+        <details>
+            <summary>4. Grip Strength — hand & forearm strength</summary>
+            <p>Best reading from dynamometer, any hand. Strongly linked to lower mortality & cardiovascular disease risk (NHANES).</p>
+        </details>
+        <label>
+            Grip Strength
+            <span id="grip_unit">(kg)</span>
+            <input type="number" name="grip_strength" min="0" step="1" placeholder="e.g. 45" value="{{ latest.grip_strength if latest else '' }}" required>
+        </label>
+
+        <details>
+            <summary>5. Sit and Reach (YMCA) — lower back & hamstring flexibility</summary>
+            <p>Key for injury prevention and fall risk reduction. Best of 2 attempts, hold for 1-2 seconds.</p>
+        </details>
+        <label>
+            Sit and Reach
+            <span id="reach_unit">(cm)</span>
+            <input type="number" name="sit_and_reach" min="0" step="0.5" placeholder="e.g. 17" value="{{ latest.sit_and_reach if latest else '' }}" required>
+        </label>
+
+        <details>
+            <summary>6. One-Leg Stand (Eyes Closed) — balance & lower body strength</summary>
+            <p>Inability to perform 5s predicts injurious falls. Successful 10s predicts survival (age 41+).</p>
+        </details>
+        <label>
+            One-Leg Stand, Eyes Closed (seconds)
+            <input type="number" name="one_leg_stand" min="0" step="0.1" placeholder="e.g. 10" value="{{ latest.one_leg_stand if latest else '' }}" required>
+        </label>
+
+        <details>
+            <summary>7. Reaction Time (Lights Out) — quickness of response</summary>
+            <p>Best of 5 attempts. Slower time linked to increased all-cause & cardiovascular mortality risk.</p>
+        </details>
+        <label>
+            Reaction Time
+            <span id="reaction_unit">(ms)</span>
+            <input type="number" name="reaction_time" min="0" step="1" placeholder="e.g. 250" value="{{ latest.reaction_time if latest else '' }}" required>
+        </label>
+    </fieldset>
+
+    <button type="submit">Calculate Functional Age</button>
+</form>
+
+<script>
+function updateUnits() {
+    var system = document.getElementById('unit_system').value;
+    document.getElementById('grip_unit').textContent = system === 'imperial' ? '(lbs)' : '(kg)';
+    document.getElementById('reach_unit').textContent = system === 'imperial' ? '(in)' : '(cm)';
+    document.getElementById('reaction_unit').textContent = system === 'imperial' ? '(sec)' : '(ms)';
+    var gripInput = document.querySelector('input[name="grip_strength"]');
+    var reachInput = document.querySelector('input[name="sit_and_reach"]');
+    var reactInput = document.querySelector('input[name="reaction_time"]');
+    if (system === 'imperial') {
+        gripInput.placeholder = 'e.g. 100';
+        reachInput.placeholder = 'e.g. 17';
+        reactInput.placeholder = 'e.g. 0.25';
+        reactInput.step = '0.01';
+    } else {
+        gripInput.placeholder = 'e.g. 45';
+        reachInput.placeholder = 'e.g. 43';
+        reactInput.placeholder = 'e.g. 250';
+        reactInput.step = '1';
+    }
+}
+</script>
+<div id="result"></div>
+{% endblock %}

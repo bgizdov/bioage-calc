@@ -50,3 +50,25 @@ def test_upload_pdf(monkeypatch):
     response = client.post("/upload", files={"file": ("test.pdf", b"%PDF-1.4 fake content", "application/pdf")})
     assert response.status_code == 200
     assert "Test Patient" in response.text
+
+
+def test_functional_age_page():
+    response = client.get("/functional-age")
+    assert response.status_code == 200
+    assert "Functional Age" in response.text
+
+
+def test_functional_age_calculate():
+    response = client.post("/functional-age/calculate", data={
+        "sex": "male",
+        "test_date": "2026-07-10",
+        "pushups": 20,
+        "sit_rise": 8.5,
+        "whtr": 0.50,
+        "grip_strength": 100,
+        "sit_and_reach": 17,
+        "one_leg_stand": 10,
+        "reaction_time": 0.25,
+    })
+    assert response.status_code == 200
+    assert "Functional Age" in response.text or "40" in response.text
