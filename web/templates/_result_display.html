@@ -2,15 +2,47 @@
     <article>
         <h3>Results for {{ exam_date }}</h3>
         <p>Age at exam: <strong>{{ "%.2f"|format(chronological_age) }}</strong> years</p>
+
+        <h4>All Biological Age Models</h4>
         <table>
-            <tr><td>Phenotypic Age</td><td><strong>{{ "%.2f"|format(phenoage) }}</strong> years</td></tr>
-            <tr>
-                <td>Age Acceleration</td>
-                <td><strong class="{{ 'accel-positive' if age_acceleration > 0 else 'accel-negative' }}">
-                    {{ "%+.2f"|format(age_acceleration) }} years
-                </strong></td>
-            </tr>
-            <tr><td>10-Year Mortality Risk</td><td><strong>{{ "%.2f"|format(mortality_risk * 100) }}%</strong></td></tr>
+            <thead>
+                <tr>
+                    <th>Model</th>
+                    <th>Age</th>
+                    <th>Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for name, mr in all_results.items() %}
+                <tr>
+                    <td><strong>{{ name }}</strong></td>
+                    {% if mr.skipped %}
+                    <td colspan="2"><em>{{ mr.skip_reason }}</em></td>
+                    {% elif name == "PhenoAge" %}
+                    <td>{{ "%.2f"|format(mr.phenoage) }} years</td>
+                    <td class="{{ 'accel-positive' if mr.age_acceleration > 0 else 'accel-negative' }}">
+                        accel: {{ "%+.2f"|format(mr.age_acceleration) }}
+                    </td>
+                    {% elif name == "KDM" %}
+                    <td>{{ "%.2f"|format(mr.kdm_age) }} years</td>
+                    <td class="{{ 'accel-positive' if mr.age_acceleration > 0 else 'accel-negative' }}">
+                        accel: {{ "%+.2f"|format(mr.age_acceleration) }}
+                    </td>
+                    {% elif name == "Extended" %}
+                    <td>{{ "%.2f"|format(mr.extended_age) }} years</td>
+                    <td class="{{ 'accel-positive' if mr.age_acceleration > 0 else 'accel-negative' }}">
+                        accel: {{ "%+.2f"|format(mr.age_acceleration) }}
+                        (conf: {{ "%.2f"|format(mr.confidence) }})
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <h4>PhenoAge Details</h4>
+        <table>
+            <tr><td>Mortality Risk</td><td><strong>{{ "%.2f"|format(mortality_risk * 100) }}%</strong></td></tr>
         </table>
         <p>
             Interpretation:

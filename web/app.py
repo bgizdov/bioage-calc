@@ -10,6 +10,7 @@ from core.db import init_db, get_setting, set_setting, get_or_init_dob, save_res
 from core.pdf_parser import parse_pdf_results
 from core.calculator import calculate_phenoage, calculate_age_at
 from core.functional_age import calculate_functional_age
+from core.biological_age.coordinator import create_default_coordinator
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -31,6 +32,17 @@ BIOMARKER_FIELDS = [
     ("rdw", "RDW (%)", 13.0),
     ("alp", "ALP (U/L)", 70.0),
     ("wbc", "WBC (10³/µL)", 5.5),
+    ("tot_cholesterol", "Total Cholesterol (mmol/L)", 5.2),
+    ("hdl", "HDL (mmol/L)", 1.3),
+    ("ldl", "LDL (mmol/L)", 3.0),
+    ("triglycerides", "Triglycerides (mmol/L)", 1.5),
+    ("hba1c", "HbA1c (%)", 5.2),
+    ("bun", "BUN (mmol/L)", 5.0),
+    ("alt", "ALT (U/L)", 25.0),
+    ("uric_acid", "Uric Acid (umol/L)", 300.0),
+    ("cystatin_c", "Cystatin C (mg/L)", 0.9),
+    ("hemoglobin", "Hemoglobin (g/L)", 150.0),
+    ("platelets", "Platelets (10³/µL)", 250.0),
 ]
 
 @app.get("/", response_class=HTMLResponse)
@@ -116,9 +128,19 @@ async def calculate_result(
 
     calc = calculate_phenoage(chronological_age, biomarkers)
 
+    coordinator = create_default_coordinator()
+    all_results = coordinator.run_all(chronological_age, biomarkers)
+
+    kdm_res = all_results.get("KDM", {})
+    ext_res = all_results.get("Extended", {})
     save_result(
         "web_upload", None, exam_date, biomarkers, chronological_age,
-        calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"]
+        calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"],
+        kdm_age=kdm_res.get("kdm_age") if not kdm_res.get("skipped") else None,
+        kdm_acceleration=kdm_res.get("age_acceleration") if not kdm_res.get("skipped") else None,
+        extended_age=ext_res.get("extended_age") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
+        extended_acceleration=ext_res.get("age_acceleration") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
+        extended_confidence=ext_res.get("confidence") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
     )
 
     return templates.TemplateResponse(request, "_result_display.html", {
@@ -127,6 +149,7 @@ async def calculate_result(
         "mortality_risk": calc["mortality_risk"],
         "chronological_age": chronological_age,
         "exam_date": exam_date,
+        "all_results": all_results,
     })
 
 @app.get("/history", response_class=HTMLResponse)
