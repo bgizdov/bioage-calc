@@ -12,7 +12,10 @@ def test_coordinator_registers_models():
 def test_coordinator_skips_missing_biomarkers():
     c = create_default_coordinator()
     results = c.run_all(40.0, {"albumin": 45.0})
-    assert all(v["skipped"] for v in results.values())
+    assert results["PhenoAge"]["skipped"] == True
+    assert results["Extended"]["skipped"] == True
+    assert results["KDM"]["skipped"] == False
+    assert results["KDM"]["confidence"] == 0.1
 
 
 def test_coordinator_runs_phenoage_skips_others():
@@ -21,6 +24,7 @@ def test_coordinator_runs_phenoage_skips_others():
           "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0, "alp": 70.0, "wbc": 5.5}
     results = c.run_all(40.0, bm)
     assert results["PhenoAge"]["skipped"] == False
-    assert results["KDM"]["skipped"] == True
+    assert results["KDM"]["skipped"] == False
+    assert results["KDM"]["confidence"] == 0.5
     # Extended needs >=9 biomarkers, and we have exactly 9, so it should run
     assert results["Extended"]["skipped"] == False

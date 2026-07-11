@@ -238,40 +238,61 @@ def report():
     latest = get_latest()
     dob = get_setting("date_of_birth")
 
+    coordinator = create_default_coordinator()
+
+    extra_bm_keys = ["tot_cholesterol","hdl","ldl","triglycerides","hba1c","bun","alt","uric_acid","cystatin_c","sbp","hemoglobin","platelets"]
+
+    def _get_bm(row):
+        bm = {
+            "albumin": row["albumin"], "creatinine": row["creatinine"],
+            "glucose": row["glucose"], "crp": row["crp"],
+            "lymph_percent": row["lymph_percent"], "mcv": row["mcv"],
+            "rdw": row["rdw"], "alp": row["alp"], "wbc": row["wbc"],
+        }
+        for k in extra_bm_keys:
+            v = row.get(k)
+            if v is not None:
+                bm[k] = v
+        return bm
+
+    def _run_coordinator(age, bm):
+        return coordinator.run_all(age, bm)
+
     today_age = None
     current = None
+    current_models = {}
     future = None
+    future_models = {}
     future_age = None
     future20 = None
+    future20_models = {}
     future20_age = None
     death_age = None
     if latest and dob:
         today_str = datetime.today().strftime("%Y-%m-%d")
         today_age = calculate_age_at(dob, today_str)
-        bm = {
-            "albumin": latest["albumin"], "creatinine": latest["creatinine"],
-            "glucose": latest["glucose"], "crp": latest["crp"],
-            "lymph_percent": latest["lymph_percent"], "mcv": latest["mcv"],
-            "rdw": latest["rdw"], "alp": latest["alp"], "wbc": latest["wbc"]
-        }
-        current = calculate_phenoage(today_age, bm)
+        bm = _get_bm(latest)
+        current_models = _run_coordinator(today_age, bm)
+        current = current_models.get("PhenoAge", {})
         future_age = today_age + 10
-        future = calculate_phenoage(future_age, bm)
+        future_models = _run_coordinator(future_age, bm)
+        future = future_models.get("PhenoAge", {})
         future20_age = today_age + 20
-        future20 = calculate_phenoage(future20_age, bm)
+        future20_models = _run_coordinator(future20_age, bm)
+        future20 = future20_models.get("PhenoAge", {})
 
     all_vals = []
     if results:
         for e in results:
             all_vals.append(e["chronological_age_at_exam"])
             all_vals.append(e["calculated_phenoage"])
-    if current:
+    if current and not current.get("skipped"):
         all_vals.append(today_age)
         all_vals.append(current["phenoage"])
-    if future:
+    if future and not future.get("skipped"):
         all_vals.append(future_age)
         all_vals.append(future["phenoage"])
-    if future20:
+    if future20 and not future20.get("skipped"):
         all_vals.append(future20_age)
         all_vals.append(future20["phenoage"])
 
@@ -282,7 +303,7 @@ def report():
         filled = int((val / max_v) * bar_width)
         return f"[{color}]{'█' * filled}{'░' * (bar_width - filled)}[/{color}]"
 
-    death_age = expected_death_age(bm) if latest and dob else None
+    death_age = expected_death_age(_get_bm(latest)) if latest and dob else None
 
     if latest:
         labels = [
@@ -298,15 +319,24 @@ def report():
         for k, name, unit in labels:
             btable.add_row(name, f"{latest[k]}", unit)
 
-        if current:
+        if current and not current.get("skipped"):
             ac = "red" if current["age_acceleration"] > 0 else "green"
             sgn = "+" if current["age_acceleration"] > 0 else ""
-            summary = Panel.fit(
-                f"Chron.Age: [bold]{today_age:.1f}[/bold]  "
-                f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold]  "
-                f"Accel: [{ac}]{sgn}{current['age_acceleration']:.1f}[/{ac}]  "
+            kdm_val = current_models.get("KDM", {}).get("kdm_age")
+            ext_val = current_models.get("Extended", {}).get("extended_age")
+            summary_parts = [
+                f"Chron.Age: [bold]{today_age:.1f}[/bold]",
+                f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold]",
+                f"Accel: [{ac}]{sgn}{current['age_acceleration']:.1f}[/{ac}]",
                 f"Mortality: {current['mortality_risk'] * 100:.1f}%",
-                title="[bold cyan]Today's PhenoAge[/bold cyan]"
+            ]
+            if kdm_val is not None:
+                summary_parts.append(f"KDM: [bold]{kdm_val:.1f}[/bold]")
+            if ext_val is not None:
+                summary_parts.append(f"Ext: [bold]{ext_val:.1f}[/bold]")
+            summary = Panel.fit(
+                "  ".join(summary_parts),
+                title="[bold cyan]Today's Biological Age[/bold cyan]"
             )
             console.print(summary)
 
@@ -344,21 +374,31 @@ def report():
 
         sorted_r = sorted(results, key=lambda x: x["exam_date"])
         for e in sorted_r:
+            row_bm = _get_bm(e)
+            row_models = _run_coordinator(e["chronological_age_at_exam"], row_bm)
+            kdm_v = row_models.get("KDM", {}).get("kdm_age")
+            ext_v = row_models.get("Extended", {}).get("extended_age")
             add_row(table, e["exam_date"], e["chronological_age_at_exam"],
                     e["calculated_phenoage"], e["age_acceleration"],
-                    kdm_val=e.get("kdm_age"), ext_val=e.get("extended_age"))
+                    kdm_val=kdm_v, ext_val=ext_v)
 
-        if current:
+        if current and not current.get("skipped"):
+            ckdm = current_models.get("KDM", {}).get("kdm_age")
+            cext = current_models.get("Extended", {}).get("extended_age")
             add_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
-                    current["age_acceleration"])
+                    current["age_acceleration"], kdm_val=ckdm, ext_val=cext)
 
-        if future:
+        if future and not future.get("skipped"):
+            fkdm = future_models.get("KDM", {}).get("kdm_age")
+            fext = future_models.get("Extended", {}).get("extended_age")
             add_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
-                    future["age_acceleration"])
+                    future["age_acceleration"], kdm_val=fkdm, ext_val=fext)
 
-        if future20:
+        if future20 and not future20.get("skipped"):
+            f20kdm = future20_models.get("KDM", {}).get("kdm_age")
+            f20ext = future20_models.get("Extended", {}).get("extended_age")
             add_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
-                    future20["age_acceleration"])
+                    future20["age_acceleration"], kdm_val=f20kdm, ext_val=f20ext)
 
         console.print(table)
         if death_age:

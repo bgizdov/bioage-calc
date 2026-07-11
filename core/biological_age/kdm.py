@@ -20,23 +20,23 @@ class _KDMReferenceData:
 
 class KDMModel(BiologicalAgeModel):
     name = "KDM"
-    required_biomarkers = [
-        "albumin", "alp", "bun", "creatinine", "crp",
-        "hba1c", "sbp", "tot_cholesterol", "uric_acid", "wbc",
-    ]
-    optional_biomarkers = []
+    required_biomarkers = []
+    optional_biomarkers = list(_KDMReferenceData.COEFFICIENTS.keys())
 
     def __init__(self):
         self._ref = _KDMReferenceData()
 
     def calculate(self, chronological_age: float, biomarkers: Dict[str, float]) -> Dict[str, Any]:
+        available = sum(1 for b in self.optional_biomarkers if b in biomarkers)
+        confidence = available / len(self.optional_biomarkers)
+
         numerator = 0.0
         denominator = 0.0
 
-        for name in self.required_biomarkers:
+        for name in self.optional_biomarkers:
             k, q, s = self._ref.COEFFICIENTS[name]
             s2 = s * s
-            x = biomarkers[name]
+            x = biomarkers.get(name, q + k * chronological_age)
             numerator += (x - q) * (k / s2)
             denominator += (k * k) / s2
 
@@ -50,4 +50,5 @@ class KDMModel(BiologicalAgeModel):
         return {
             "kdm_age": kdm_age,
             "age_acceleration": age_acceleration,
+            "confidence": confidence,
         }

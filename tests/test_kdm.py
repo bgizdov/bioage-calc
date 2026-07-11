@@ -4,9 +4,9 @@ from core.biological_age.kdm import KDMModel
 def test_kdm_model_has_correct_biomarkers():
     model = KDMModel()
     assert model.name == "KDM"
-    assert "albumin" in model.required_biomarkers
-    assert "hba1c" in model.required_biomarkers
-    assert "tot_cholesterol" in model.required_biomarkers
+    assert "albumin" in model.optional_biomarkers
+    assert "hba1c" in model.optional_biomarkers
+    assert "tot_cholesterol" in model.optional_biomarkers
 
 
 def test_kdm_returns_reasonable_values():
