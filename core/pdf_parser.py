@@ -6,6 +6,16 @@ from pdfminer.layout import LTTextContainer
 
 LayoutLine = List[Dict[str, Any]]
 
+
+def _text_matches_word(line: str, patterns: list) -> bool:
+    for p in patterns:
+        if len(p) <= 3 and all(c.isascii() and c.isalpha() for c in p):
+            if re.search(r'\b' + re.escape(p) + r'\b', line):
+                return True
+        elif p in line:
+            return True
+    return False
+
 def _get_layout_lines(pdf_path: str) -> List[LayoutLine]:
     lines = []
     for page_layout in extract_pages(pdf_path):
@@ -83,7 +93,7 @@ NEW_BIOMARKER_NAMES_BG = {
     'alt': ['alt', 'аланин аминотрансфераза'],
     'uric_acid': ['пикочна киселина', 'uric acid'],
     'cystatin_c': ['цистатин c', 'cystatin c'],
-    'hemoglobin': ['хемоглобин', 'hemoglobin', 'hgb'],
+    'hemoglobin': ['hemoglobin', 'hgb', 'хемоглобин (hb)'],
     'platelets': ['тромбоцити', 'plt', 'platelets'],
 }
 
@@ -265,45 +275,56 @@ def _extract_from_format_b(pdf_path: str) -> Optional[Dict[str, Any]]:
         if "crp" in biomarkers:
             biomarkers["crp"] = round(biomarkers["crp"] / 10, 4)
 
-        if "tot_cholesterol" not in biomarkers:
-            for i, line in enumerate(lines):
-                ll = line.lower()
-                if any(k in ll for k in ["холестерол", "cholesterol", "общ холестерол"]):
-                    for j in range(i + 1, min(i + 3, len(lines))):
-                        m = re.search(r'(\d+\.?\d*)', lines[j])
-                        if m:
-                            biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
-                            break
+        for i, line in enumerate(lines):
+            ll = line.lower()
+            if "tot_cholesterol" not in biomarkers and "общ холестерол" in ll:
+                for j in range(i + 1, min(i + 3, len(lines))):
+                    m = re.search(r'(\d+\.?\d*)', lines[j])
+                    if m:
+                        biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
+                        break
+            elif "hdl" not in biomarkers and ("hdl холестерол" in ll or ll == "hdl"):
+                for j in range(i + 1, min(i + 3, len(lines))):
+                    m = re.search(r'(\d+\.?\d*)', lines[j])
+                    if m:
+                        biomarkers["hdl"] = _convert_cholesterol(float(m.group(1)))
+                        break
+            elif "ldl" not in biomarkers and ("ldl холестерол" in ll or ll == "ldl"):
+                for j in range(i + 1, min(i + 3, len(lines))):
+                    m = re.search(r'(\d+\.?\d*)', lines[j])
+                    if m:
+                        biomarkers["ldl"] = _convert_cholesterol(float(m.group(1)))
+                        break
+            elif "tot_cholesterol" not in biomarkers and ("холестерол" in ll or "cholesterol" in ll):
+                for j in range(i + 1, min(i + 3, len(lines))):
+                    m = re.search(r'(\d+\.?\d*)', lines[j])
+                    if m:
+                        biomarkers["tot_cholesterol"] = _convert_cholesterol(float(m.group(1)))
+                        break
 
-        if "triglycerides" not in biomarkers:
+        _bm_extras = {
+            "triglycerides": (["триглицериди", "triglycerides", "trigliceridi"], _convert_triglycerides),
+            "hba1c": (["hba1c", "хемоглобин a1c", "гликиран хемоглобин"], None),
+            "alt": (["alat"], None),
+            "bun": (["урея", "blood urea nitrogen"], _convert_bun),
+            "cystatin_c": (["цистатин c", "cystatin c", "cystatin_c"], None),
+            "platelets": (["тромбоцити", "platelets", "plt"], None),
+        }
+        for key, (patterns, converter) in _bm_extras.items():
+            if key in biomarkers:
+                continue
             for i, line in enumerate(lines):
                 ll = line.lower()
-                if any(k in ll for k in ["триглицериди", "triglycerides", "trigliceridi"]):
+                if _text_matches_word(ll, patterns):
                     for j in range(i + 1, min(i + 3, len(lines))):
                         m = re.search(r'(\d+\.?\d*)', lines[j])
                         if m:
-                            biomarkers["triglycerides"] = _convert_triglycerides(float(m.group(1)))
+                            val = float(m.group(1))
+                            if converter:
+                                val = converter(val)
+                            biomarkers[key] = val
                             break
-
-        if "hba1c" not in biomarkers:
-            for i, line in enumerate(lines):
-                ll = line.lower()
-                if any(k in ll for k in ["hba1c", "хемоглобин a1c", "гликиран хемоглобин"]):
-                    for j in range(i + 1, min(i + 3, len(lines))):
-                        m = re.search(r'(\d+\.?\d*)', lines[j])
-                        if m:
-                            biomarkers["hba1c"] = float(m.group(1))
-                            break
-
-        if "alt" not in biomarkers:
-            for i, line in enumerate(lines):
-                ll = line.lower()
-                if any(k in ll for k in ["alat", "alt", "аланин аминотрансфераза"]):
-                    for j in range(i + 1, min(i + 3, len(lines))):
-                        m = re.search(r'(\d+\.?\d*)', lines[j])
-                        if m:
-                            biomarkers["alt"] = float(m.group(1))
-                            break
+                    break
 
         if "uric_acid" not in biomarkers:
             for i, line in enumerate(lines):
@@ -391,12 +412,13 @@ def _extract_from_format_c(pdf_path: str) -> Optional[Dict[str, Any]]:
                                     break
                         break
 
+        skipped_bg = {"alt"}
         for key, patterns in NEW_BIOMARKER_NAMES_BG.items():
-            if key in biomarkers:
+            if key in biomarkers or key in skipped_bg:
                 continue
             for i, line in enumerate(lines):
                 ll = line.lower()
-                if any(p in ll for p in patterns):
+                if _text_matches_word(ll, patterns):
                     for j in range(i + 1, min(i + 20, len(lines))):
                         if re.match(r'^\d+(\.\d+)?$', lines[j]):
                             val = float(lines[j])
@@ -532,7 +554,7 @@ def _extract_from_drlogy(pdf_path: str) -> Optional[Dict[str, Any]]:
                     continue
                 if key in ("hemoglobin", "platelets"):
                     continue
-                if key in ll or any(p in ll for p in patterns):
+                if _text_matches_word(ll, [key] + patterns):
                     for j in range(i, min(i + 3, len(lines))):
                         nxt = " ".join(e['text'] for e in lines[j])
                         m = re.search(r'(\d+\.?\d*)', nxt)

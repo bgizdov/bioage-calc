@@ -15,6 +15,37 @@ class ExtendedModel(BiologicalAgeModel):
     ]
     MAX_CONFIDENCE = len(optional_biomarkers)
 
+    DEFAULTS = {
+        "albumin": 45.0, "creatinine": 80.0, "glucose": 5.5,
+        "crp": 0.1, "lymph_percent": 30.0, "mcv": 90.0, "rdw": 13.0,
+        "alp": 70.0, "wbc": 5.5,
+        "tot_cholesterol": 5.2, "hdl": 1.3, "ldl": 3.0,
+        "triglycerides": 1.5, "hba1c": 5.2, "bun": 5.0,
+        "alt": 25.0, "uric_acid": 300.0, "cystatin_c": 0.9,
+        "hemoglobin": 150.0, "platelets": 250.0,
+    }
+
+    CORE_COEFFS = {
+        "albumin": -0.0336, "creatinine": 0.0095, "glucose": 0.1953,
+        "lymph_percent": -0.0120, "mcv": 0.0268,
+        "alp": 0.0019, "wbc": 0.0554,
+    }
+
+    EXTRA_COEFFS = [
+        ("tot_cholesterol", 0.0010),
+        ("hdl", -0.0030),
+        ("ldl", 0.0010),
+        ("triglycerides", 0.0020),
+        ("hba1c", 0.0200),
+        ("bun", 0.0050),
+        ("alt", 0.0010),
+        ("uric_acid", 0.0003),
+        ("cystatin_c", 0.0500),
+        ("hemoglobin", -0.0020),
+        ("platelets", 0.0003),
+        ("sbp", 0.0030),
+    ]
+
     def calculate(self, chronological_age: float, biomarkers: Dict[str, float]) -> Dict[str, Any]:
         available = sum(1 for b in self.optional_biomarkers if b in biomarkers)
         confidence = available / self.MAX_CONFIDENCE
@@ -28,55 +59,37 @@ class ExtendedModel(BiologicalAgeModel):
                 "skip_reason": f"need at least 9 biomarkers (have {available})",
             }
 
-        crp_raw = biomarkers.get("crp", 0.1)
+        rdw = biomarkers.get("rdw", self.DEFAULTS["rdw"])
+        if rdw < 1.0:
+            rdw *= 100.0
+
+        crp_raw = biomarkers.get("crp", self.DEFAULTS["crp"])
         if crp_raw <= 0:
             crp_raw = 0.1
         ln_crp = math.log(crp_raw)
 
-        rr = 0.0
+        xb = -19.907
+        for key, coeff in self.CORE_COEFFS.items():
+            xb += biomarkers.get(key, self.DEFAULTS[key]) * coeff
+        xb += rdw * 0.3306
+        xb += ln_crp * 0.0954
 
-        def safe(key, coeff, default=0.0):
-            return biomarkers.get(key, default) * coeff
-
-        rr += safe("albumin", -0.030)
-        rr += safe("creatinine", 0.008)
-        rr += safe("glucose", 0.012)
-        rr += ln_crp * 0.085
-        rr += safe("lymph_percent", -0.010)
-        rr += safe("mcv", 0.020)
-        rr += safe("rdw", 0.280)
-        rr += safe("alp", 0.002)
-        rr += safe("wbc", 0.045)
-
-        extra_coeffs = [
-            ("tot_cholesterol", 0.003),
-            ("hdl", -0.015),
-            ("ldl", 0.005),
-            ("triglycerides", 0.008),
-            ("hba1c", 0.120),
-            ("bun", 0.030),
-            ("alt", 0.004),
-            ("uric_acid", 0.002),
-            ("cystatin_c", 0.350),
-            ("hemoglobin", -0.010),
-            ("platelets", 0.002),
-        ]
-        for key, coeff in extra_coeffs:
+        for key, coeff in self.EXTRA_COEFFS:
             if key in biomarkers:
-                rr += biomarkers[key] * coeff
+                xb += biomarkers[key] * coeff
 
-        rr += 0.075 * chronological_age
+        xb += 0.0804 * chronological_age
 
         try:
-            exp_rr = math.exp(min(rr, 50.0))
+            exp_xb = math.exp(xb)
         except OverflowError:
-            exp_rr = float('inf')
+            exp_xb = float('inf')
 
         gamma = 0.0076927
         t = 120.0
         try:
             factor = (math.exp(t * gamma) - 1) / gamma
-            exponent = min(exp_rr * factor, 700.0)
+            exponent = min(exp_xb * factor, 700.0)
             one_minus_M = math.exp(-exponent)
         except OverflowError:
             one_minus_M = 0.0

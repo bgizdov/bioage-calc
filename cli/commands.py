@@ -154,7 +154,7 @@ def scan(directory):
         bm = {}
         for e in entries:
             for key, val in e["biomarkers"].items():
-                if key in handler_map and key not in bm:
+                if key not in bm:
                     bm[key] = val
 
         for key in handler_map:
@@ -162,9 +162,13 @@ def scan(directory):
                 bm[key] = pool[key]
 
         console.print(f"[bold cyan]Biomarkers:[/bold cyan]")
+        parsed_keys = {k for e in entries for k in e["biomarkers"]}
         for key, val in bm.items():
-            label, _ = handler_map[key]
-            mark = "[green]\u2713[/green]" if key in {k for e in entries for k in e["biomarkers"]} else "[yellow]~[/yellow]"
+            if key in handler_map:
+                label, _ = handler_map[key]
+            else:
+                label = key.replace("_", " ").title()
+            mark = "[green]\u2713[/green]" if key in parsed_keys else "[yellow]~[/yellow]"
             console.print(f"  {mark} {label}: {val}")
 
         missing = [item for item in biomarker_handlers if item[0] not in bm]
@@ -186,9 +190,11 @@ def scan(directory):
         )).encode()).hexdigest()
         kdm_res = all_results.get("KDM", {})
         ext_res = all_results.get("Extended", {})
+        extra_keys = ["tot_cholesterol","hdl","ldl","triglycerides","hba1c","bun","alt","uric_acid","cystatin_c","sbp","hemoglobin","platelets"]
         saved = save_result(
             f"scan_{exam_date}", date_hash, exam_date, bm,
             chronological_age, calc["phenoage"], calc["mortality_risk"], calc["age_acceleration"],
+            **{k: bm.get(k) for k in extra_keys},
             kdm_age=kdm_res.get("kdm_age") if not kdm_res.get("skipped") else None,
             kdm_acceleration=kdm_res.get("age_acceleration") if not kdm_res.get("skipped") else None,
             extended_age=ext_res.get("extended_age") if not ext_res.get("skipped") and ext_res.get("extended_age") is not None else None,
