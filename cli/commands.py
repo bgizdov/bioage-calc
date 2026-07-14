@@ -18,10 +18,15 @@ console = Console()
 
 PUBMED_LINK = "https://pubmed.ncbi.nlm.nih.gov/29676998/"
 
+KDM_PUBMED_LINK = "https://pubmed.ncbi.nlm.nih.gov/16318865/"
+FUNCTIONAL_REF_LINK = "https://blueprint.bryanjohnson.com/blogs/news/test-your-biological-age-for-0"
+
 DISCLAIMER_TEXT = (
     "[bold yellow]DISCLAIMER:[/bold yellow] This tool is for educational and research purposes "
     "only. It is NOT intended to provide medical advice, diagnosis, or treatment.\n\n"
-    f"Reference: [link={PUBMED_LINK}]{PUBMED_LINK}[/link]"
+    f"PhenoAge Reference: [link={PUBMED_LINK}]{PUBMED_LINK}[/link]\n"
+    f"KDM Reference: [link={KDM_PUBMED_LINK}]{KDM_PUBMED_LINK}[/link]\n"
+    f"Functional Age Reference: [link={FUNCTIONAL_REF_LINK}]{FUNCTIONAL_REF_LINK}[/link]"
 )
 
 INFO_TEXT = (
@@ -327,6 +332,11 @@ def report():
     death_age = expected_death_age(_get_bm(latest)) if latest and dob else None
 
     if latest:
+        latest_bm = _get_bm(latest)
+        for k, v in merged_bm.items():
+            if k not in latest_bm:
+                latest_bm[k] = v
+
         labels = [
             ("albumin", "Albumin", "g/L"), ("creatinine", "Creatinine", "umol/L"),
             ("glucose", "Glucose", "mmol/L"), ("crp", "CRP", "mg/dL"),
@@ -344,8 +354,8 @@ def report():
         btable.add_column("Value", justify="right", style="white")
         btable.add_column("Unit", style="dim")
         for k, name, unit in labels:
-            if k in latest and latest[k] is not None:
-                btable.add_row(name, f"{latest[k]}", unit)
+            if k in latest_bm and latest_bm[k] is not None:
+                btable.add_row(name, f"{latest_bm[k]}", unit)
 
         if current and not current.get("skipped"):
             ac = "red" if current["age_acceleration"] > 0 else "green"
@@ -420,8 +430,6 @@ def report():
             kdm_v = row_models.get("KDM", {}).get("kdm_age")
             kdm_c = row_models.get("KDM", {}).get("confidence")
             ext_v = row_models.get("Extended", {}).get("extended_age")
-            if kdm_c is not None and kdm_c < 1.0:
-                kdm_confs.add(kdm_c)
             add_row(table, e["exam_date"], e["chronological_age_at_exam"],
                     e["calculated_phenoage"], e["age_acceleration"],
                     kdm_val=kdm_v, ext_val=ext_v, kdm_confidence=kdm_c)
@@ -449,10 +457,7 @@ def report():
                     future20["age_acceleration"], kdm_val=f20kdm, ext_val=f20ext, kdm_confidence=f20kdm_c)
 
         console.print(table)
-        for c in (ckdm_c, fkdm_c, f20kdm_c):
-            if c is not None and c < 1.0:
-                kdm_confs.add(c)
-        if kdm_confs:
+        if ckdm_c is not None and ckdm_c < 1.0:
             console.print(f"[yellow]⚠ KDM: not all needed data provided[/yellow]")
         if death_age:
             console.print(f"[dim]Exp. death age (biomarkers held constant): {death_age:.1f}y[/dim]")
