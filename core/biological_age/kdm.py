@@ -22,6 +22,7 @@ class KDMModel(BiologicalAgeModel):
     name = "KDM"
     required_biomarkers = []
     optional_biomarkers = list(_KDMReferenceData.COEFFICIENTS.keys())
+    min_required_biomarkers = 7
 
     def __init__(self):
         self._ref = _KDMReferenceData()
@@ -29,6 +30,12 @@ class KDMModel(BiologicalAgeModel):
     def calculate(self, chronological_age: float, biomarkers: Dict[str, float]) -> Dict[str, Any]:
         available = sum(1 for b in self.optional_biomarkers if b in biomarkers)
         confidence = available / len(self.optional_biomarkers)
+        if available < self.min_required_biomarkers:
+            return {
+                "skipped": True,
+                "skip_reason": f"need ≥{self.min_required_biomarkers} KDM biomarkers, got {available}",
+                "confidence": confidence,
+            }
 
         numerator = 0.0
         denominator = 0.0

@@ -144,6 +144,11 @@ def scan(directory):
                 if key in handler_map and key not in pool:
                     pool[key] = val
 
+    sbp_val = None
+    if "sbp" not in pool:
+        sbp_val = FloatPrompt.ask("  SBP - Systolic BP (mmHg)", default=120.0)
+        pool["sbp"] = sbp_val
+
     for exam_date in sorted_dates:
         entries = groups[exam_date]
         if not exam_date:
@@ -160,6 +165,9 @@ def scan(directory):
         for key in handler_map:
             if key not in bm and key in pool:
                 bm[key] = pool[key]
+
+        if sbp_val is not None and "sbp" not in bm:
+            bm["sbp"] = sbp_val
 
         console.print(f"[bold cyan]Biomarkers:[/bold cyan]")
         parsed_keys = {k for e in entries for k in e["biomarkers"]}
@@ -213,7 +221,8 @@ def scan(directory):
                     if model_name == "PhenoAge":
                         model_lines.append(f"PhenoAge:     {mr['phenoage']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y,  mort: {mr['mortality_risk']*100:.2f}%)")
                     elif model_name == "KDM":
-                        model_lines.append(f"KDM:          {mr['kdm_age']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y)")
+                        warn = " [yellow]⚠ not all needed data provided[/yellow]" if mr.get("confidence", 1.0) < 1.0 else ""
+                        model_lines.append(f"KDM:          {mr['kdm_age']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y{warn})")
                     elif model_name == "Extended":
                         if mr["extended_age"] is not None:
                             model_lines.append(f"Extended:     {mr['extended_age']:.2f}y  (accel: {mr['age_acceleration']:+.2f}y,  conf: {mr['confidence']:.2f})")
@@ -241,6 +250,7 @@ def report():
     coordinator = create_default_coordinator()
 
     extra_bm_keys = ["tot_cholesterol","hdl","ldl","triglycerides","hba1c","bun","alt","uric_acid","cystatin_c","sbp","hemoglobin","platelets"]
+    all_bm_keys = ["albumin","creatinine","glucose","crp","lymph_percent","mcv","rdw","alp","wbc"] + extra_bm_keys
 
     def _get_bm(row):
         bm = {
@@ -268,10 +278,21 @@ def report():
     future20_models = {}
     future20_age = None
     death_age = None
+
+    merged_bm = {}
+    if results:
+        for e in sorted(results, key=lambda x: x["exam_date"]):
+            for k, v in _get_bm(e).items():
+                if v is not None:
+                    merged_bm[k] = v
+
     if latest and dob:
         today_str = datetime.today().strftime("%Y-%m-%d")
         today_age = calculate_age_at(dob, today_str)
         bm = _get_bm(latest)
+        for k, v in merged_bm.items():
+            if k not in bm:
+                bm[k] = v
         current_models = _run_coordinator(today_age, bm)
         current = current_models.get("PhenoAge", {})
         future_age = today_age + 10
@@ -310,19 +331,27 @@ def report():
             ("albumin", "Albumin", "g/L"), ("creatinine", "Creatinine", "umol/L"),
             ("glucose", "Glucose", "mmol/L"), ("crp", "CRP", "mg/dL"),
             ("lymph_percent", "Lymphocyte", "%"), ("mcv", "MCV", "fL"),
-            ("rdw", "RDW", "%"), ("alp", "ALP", "U/L"), ("wbc", "WBC", "10^3/uL")
+            ("rdw", "RDW", "%"), ("alp", "ALP", "U/L"), ("wbc", "WBC", r"10^3/µL"),
+            ("tot_cholesterol", "Tot. Chol.", "mmol/L"), ("hdl", "HDL", "mmol/L"),
+            ("ldl", "LDL", "mmol/L"), ("triglycerides", "Triglycerides", "mmol/L"),
+            ("hba1c", "HbA1c", "%"), ("bun", "BUN", "mmol/L"),
+            ("alt", "ALT", "U/L"), ("uric_acid", "Uric Acid", "µmol/L"),
+            ("cystatin_c", "Cystatin C", "mg/L"), ("sbp", "SBP", "mmHg"),
+            ("hemoglobin", "Hemoglobin", "g/dL"), ("platelets", "Platelets", r"10^3/µL"),
         ]
         btable = Table(show_header=False, border_style="dim", box=None, padding=(0, 2))
         btable.add_column("Name", style="cyan")
         btable.add_column("Value", justify="right", style="white")
         btable.add_column("Unit", style="dim")
         for k, name, unit in labels:
-            btable.add_row(name, f"{latest[k]}", unit)
+            if k in latest and latest[k] is not None:
+                btable.add_row(name, f"{latest[k]}", unit)
 
         if current and not current.get("skipped"):
             ac = "red" if current["age_acceleration"] > 0 else "green"
             sgn = "+" if current["age_acceleration"] > 0 else ""
             kdm_val = current_models.get("KDM", {}).get("kdm_age")
+            kdm_conf = current_models.get("KDM", {}).get("confidence")
             ext_val = current_models.get("Extended", {}).get("extended_age")
             summary_parts = [
                 f"Chron.Age: [bold]{today_age:.1f}[/bold]",
@@ -331,7 +360,10 @@ def report():
                 f"Mortality: {current['mortality_risk'] * 100:.1f}%",
             ]
             if kdm_val is not None:
-                summary_parts.append(f"KDM: [bold]{kdm_val:.1f}[/bold]")
+                kdm_label = f"KDM: [bold]{kdm_val:.1f}[/bold]"
+                if kdm_conf is not None and kdm_conf < 1.0:
+                    kdm_label = f"KDM: [bold]{kdm_val:.1f}[/bold] [yellow]⚠[/yellow]"
+                summary_parts.append(kdm_label)
             if ext_val is not None:
                 summary_parts.append(f"Ext: [bold]{ext_val:.1f}[/bold]")
             summary = Panel.fit(
@@ -358,49 +390,70 @@ def report():
         table.add_column("Accel", justify="right", width=5)
         table.add_column("Bar", no_wrap=True)
 
-        def add_row(t, label, chron, pheno, accel, kdm_val=None, ext_val=None):
+        def add_row(t, label, chron, pheno, accel, kdm_val=None, ext_val=None, kdm_confidence=None):
             ac = "red" if accel > 0 else "green"
             as_ = "+" if accel > 0 else ""
             cb = bar(chron, max_val, "cyan")
+            kdm_str = f"{kdm_val:.1f}" if kdm_val is not None else "[dim]-[/dim]"
             t.add_row(
                 label,
                 f"{chron:.1f}",
                 f"{pheno:.1f}",
-                f"{kdm_val:.1f}" if kdm_val is not None else "[dim]-[/dim]",
+                kdm_str,
                 f"{ext_val:.1f}" if ext_val is not None else "[dim]-[/dim]",
                 f"[{ac}]{as_}{accel:.1f}[/{ac}]",
                 f"{cb} [magenta]{pheno:.1f}[/magenta]",
             )
 
         sorted_r = sorted(results, key=lambda x: x["exam_date"])
+        kdm_confs = set()
+        cf_bm = {}
         for e in sorted_r:
             row_bm = _get_bm(e)
+            for k in all_bm_keys:
+                if k not in row_bm and k in cf_bm:
+                    row_bm[k] = cf_bm[k]
+            for k, v in row_bm.items():
+                if v is not None:
+                    cf_bm[k] = v
             row_models = _run_coordinator(e["chronological_age_at_exam"], row_bm)
             kdm_v = row_models.get("KDM", {}).get("kdm_age")
+            kdm_c = row_models.get("KDM", {}).get("confidence")
             ext_v = row_models.get("Extended", {}).get("extended_age")
+            if kdm_c is not None and kdm_c < 1.0:
+                kdm_confs.add(kdm_c)
             add_row(table, e["exam_date"], e["chronological_age_at_exam"],
                     e["calculated_phenoage"], e["age_acceleration"],
-                    kdm_val=kdm_v, ext_val=ext_v)
+                    kdm_val=kdm_v, ext_val=ext_v, kdm_confidence=kdm_c)
 
+        ckdm_c = fkdm_c = f20kdm_c = None
         if current and not current.get("skipped"):
             ckdm = current_models.get("KDM", {}).get("kdm_age")
+            ckdm_c = current_models.get("KDM", {}).get("confidence")
             cext = current_models.get("Extended", {}).get("extended_age")
             add_row(table, "[bold]Today[/bold]", today_age, current["phenoage"],
-                    current["age_acceleration"], kdm_val=ckdm, ext_val=cext)
+                    current["age_acceleration"], kdm_val=ckdm, ext_val=cext, kdm_confidence=ckdm_c)
 
         if future and not future.get("skipped"):
             fkdm = future_models.get("KDM", {}).get("kdm_age")
+            fkdm_c = future_models.get("KDM", {}).get("confidence")
             fext = future_models.get("Extended", {}).get("extended_age")
             add_row(table, "[bold]+10y[/bold]", future_age, future["phenoage"],
-                    future["age_acceleration"], kdm_val=fkdm, ext_val=fext)
+                    future["age_acceleration"], kdm_val=fkdm, ext_val=fext, kdm_confidence=fkdm_c)
 
         if future20 and not future20.get("skipped"):
             f20kdm = future20_models.get("KDM", {}).get("kdm_age")
+            f20kdm_c = future20_models.get("KDM", {}).get("confidence")
             f20ext = future20_models.get("Extended", {}).get("extended_age")
             add_row(table, "[bold]+20y[/bold]", future20_age, future20["phenoage"],
-                    future20["age_acceleration"], kdm_val=f20kdm, ext_val=f20ext)
+                    future20["age_acceleration"], kdm_val=f20kdm, ext_val=f20ext, kdm_confidence=f20kdm_c)
 
         console.print(table)
+        for c in (ckdm_c, fkdm_c, f20kdm_c):
+            if c is not None and c < 1.0:
+                kdm_confs.add(c)
+        if kdm_confs:
+            console.print(f"[yellow]⚠ KDM: not all needed data provided[/yellow]")
         if death_age:
             console.print(f"[dim]Exp. death age (biomarkers held constant): {death_age:.1f}y[/dim]")
 
