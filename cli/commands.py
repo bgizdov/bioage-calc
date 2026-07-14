@@ -46,15 +46,15 @@ INFO_TEXT = (
 
 @click.group()
 def main():
-    """PhenoAge Calculator CLI — Parse lab reports, store results, and calculate biological age."""
+    """BioAge Calculator CLI — Parse lab reports, store results, and calculate biological and functional age."""
     init_db()
 
 
 @main.command()
 @click.argument('directory', default='./input', type=click.Path(exists=True, file_okay=False, dir_okay=True))
 def scan(directory):
-    """Scan a directory for lab result PDFs and calculate PhenoAge."""
-    console.print(Panel.fit("[bold green]Starting Input Directory Scan[/bold green]", subtitle="PhenoAge CLI"))
+    """Scan a directory for lab result PDFs and calculate all biological age models."""
+    console.print(Panel.fit("[bold green]Starting Input Directory Scan[/bold green]", subtitle="BioAge CLI"))
 
     pdf_pattern = os.path.join(directory, "*.pdf")
     pdf_files = glob.glob(pdf_pattern)
@@ -581,9 +581,9 @@ def reset():
 
 @main.command()
 def serve():
-    """Start the PhenoAge web UI."""
+    """Start the BioAge web UI."""
     import uvicorn
-    console.print("[bold green]Starting PhenoAge Web UI...[/bold green]")
+    console.print("[bold green]Starting BioAge Web UI...[/bold green]")
     uvicorn.run("web.app:app", host="127.0.0.1", port=8000, reload=True)
 
 
@@ -694,7 +694,7 @@ def calculate(imperial):
             f"(based on {result['test_count']} tests)",
             border_style="green"
         ))
-        console.print("[dim]Set date of birth with [bold]phenoage report[/bold] to see +/- delta.[/dim]")
+        console.print("[dim]Set date of birth with [bold]bioage report[/bold] to see +/- delta.[/dim]")
 
     saved = save_functional_result(
         test_date, sex,
@@ -720,7 +720,7 @@ def functional_list():
     results = get_functional_all()
     if not results:
         console.print("[yellow]No functional age results recorded yet.[/yellow]")
-        console.print("Run [bold]phenoage functional calculate[/bold] to get started.")
+        console.print("Run [bold]bioage functional calculate[/bold] to get started.")
         return
 
     table = Table(title="Functional Age History", border_style="cyan")

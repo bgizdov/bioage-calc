@@ -1,6 +1,6 @@
-# PhenoAge Calculator
+# BioAge Calculator
 
-Calculate biological age from medical lab results and physical fitness tests. Supports CLI and web interfaces with multiple aging models.
+Calculate biological age (PhenoAge, KDM, Extended) and functional age from medical lab results and physical fitness tests. Supports CLI and web interfaces with multiple aging models.
 
 ## Biological Age Models
 
@@ -29,10 +29,10 @@ Calculate biological age from medical lab results and physical fitness tests. Su
 uv sync
 
 # Scan PDFs from command line
-uv run phenoage scan
+uv run bioage scan
 
 # Launch web UI
-uv run phenoage serve
+uv run bioage serve
 # Open http://127.0.0.1:8000
 ```
 
@@ -40,17 +40,17 @@ uv run phenoage serve
 
 | Command | Description |
 |---------|-------------|
-| `phenoage scan [directory]` | Process PDFs from directory (default: ./input) |
-| `phenoage report` | Show all results, biomarkers, and trajectory |
-| `phenoage info` | About PhenoAge and disclaimer |
-| `phenoage serve` | Start web UI |
-| `phenoage functional` | Enter physical fitness tests and calculate functional age |
-| `phenoage reset` | Delete all stored data |
+| `bioage scan [directory]` | Process PDFs from directory (default: ./input) |
+| `bioage report` | Show all results, biomarkers, and trajectory |
+| `bioage info` | About biological age models and disclaimer |
+| `bioage serve` | Start web UI |
+| `bioage functional` | Enter physical fitness tests and calculate functional age |
+| `bioage reset` | Delete all stored data |
 
 ### Scan
 
 ```bash
-uv run phenoage scan ./input
+uv run bioage scan ./input
 ```
 
 Scans all PDFs in the directory, groups by exam date, extracts biomarkers, and calculates all biological age models. Missing biomarkers are prompted for with sensible defaults. SBP (systolic blood pressure) is prompted once and applied to all exams.
@@ -58,7 +58,7 @@ Scans all PDFs in the directory, groups by exam date, extracts biomarkers, and c
 ### Report
 
 ```bash
-uv run phenoage report
+uv run bioage report
 ```
 
 Displays a comprehensive report:
@@ -110,7 +110,7 @@ Biomarker values are color-coded:
 
 ```bash
 # Enter physical fitness tests interactively
-uv run phenoage functional
+uv run bioage functional
 ```
 
 Tests: push-ups, sit-rise test, waist-to-height ratio, grip strength, sit-and-reach, one-leg stand, reaction time. Supports metric and imperial units.
@@ -150,7 +150,7 @@ Missing biomarkers for KDM/Extended models are filled from the most recent avail
 - Trajectory shows PhenoAge, KDM, Extended, and Chronological Age with +10y/+20y projections
 
 ```bash
-uv run phenoage serve
+uv run bioage serve
 # Open http://127.0.0.1:8000
 ```
 

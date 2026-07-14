@@ -3,7 +3,7 @@
 
 {% if current %}
 <article class="current-status">
-    <div class="label">Current PhenoAge (today)</div>
+    <div class="label">Current BioAge (today)</div>
     <div class="value {% if current.age_acceleration > 0 %}accel-positive{% else %}accel-negative{% endif %}">
         {{ "%.2f"|format(current.phenoage) }} years
     </div>

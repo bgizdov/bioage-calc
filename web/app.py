@@ -17,7 +17,7 @@ async def lifespan(app: FastAPI):
     init_db()
     yield
 
-app = FastAPI(title="PhenoAge Calculator", lifespan=lifespan)
+app = FastAPI(title="BioAge Calculator", lifespan=lifespan)
 templates = Jinja2Templates(directory="web/templates")
 
 

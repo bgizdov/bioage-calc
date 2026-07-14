@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PhenoAge Calculator</title>
+    <title>BioAge Calculator</title>
     <script src="https://unpkg.com/htmx.org@2.0.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
@@ -19,7 +19,7 @@
 </head>
 <body>
     <nav class="container-fluid">
-        <ul><li><strong>PhenoAge Calculator</strong></li></ul>
+        <ul><li><strong>BioAge Calculator</strong></li></ul>
         <ul>
             <li><a href="/" class="{{ 'current' if request.url.path == '/' else '' }}">Upload</a></li>
             <li><a href="/functional-age" class="{{ 'current' if request.url.path == '/functional-age' else '' }}">Functional Age</a></li>

@@ -1,7 +1,7 @@
 [project]
-name = "phenoage-calc"
+name = "bioage-calc"
 version = "2.0.0"
-description = "Calculate biological Phenotypic Age (PhenoAge) from lab result PDFs"
+description = "Calculate biological age (PhenoAge, KDM, Extended) and functional age from lab results and fitness tests"
 requires-python = ">=3.10"
 dependencies = [
     "pdfminer-six>=20221105,<20260000",
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-phenoage = "cli.commands:main"
+bioage = "cli.commands:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]
