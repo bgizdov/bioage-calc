@@ -337,6 +337,60 @@ def report():
             if k not in latest_bm:
                 latest_bm[k] = v
 
+        ref_ranges = {
+            "albumin": (45, 52, 35, 52),
+            "creatinine": (70, 95, 59, 104),
+            "glucose": (4.0, 5.6, 3.9, 6.1),
+            "crp": (None, 0.1, None, 0.3),
+            "lymph_percent": (25, 35, 20, 40),
+            "mcv": (85, 95, 80, 100),
+            "rdw": (11.5, 13.5, 11.5, 14.5),
+            "alp": (40, 100, 30, 120),
+            "wbc": (4.5, 8.5, 4.0, 10.0),
+            "tot_cholesterol": (None, 5.0, None, 5.2),
+            "hdl": (1.3, None, 1.0, None),
+            "ldl": (None, 2.6, None, 3.0),
+            "triglycerides": (None, 1.5, None, 1.7),
+            "hba1c": (None, 5.3, None, 5.7),
+            "bun": (3.5, 7.0, 2.8, 8.0),
+            "alt": (None, 30, None, 40),
+            "uric_acid": (200, 380, 200, 430),
+            "cystatin_c": (0.5, 1.0, 0.5, 1.2),
+            "sbp": (None, 120, None, 130),
+            "hemoglobin": (135, 175, 130, 180),
+            "platelets": (150, 350, 150, 400),
+        }
+
+        def _fmt_range(r):
+            lo_opt, hi_opt, lo_norm, hi_norm = r
+            parts = []
+            if lo_norm is not None and hi_norm is not None:
+                parts.append(f"{lo_norm}–{hi_norm}")
+            elif lo_norm is not None:
+                parts.append(f">{lo_norm}")
+            elif hi_norm is not None:
+                parts.append(f"<{hi_norm}")
+            if lo_opt is not None or hi_opt is not None:
+                opt_parts = []
+                if lo_opt is not None:
+                    opt_parts.append(f">{lo_opt}")
+                if hi_opt is not None:
+                    opt_parts.append(f"<{hi_opt}")
+                if opt_parts:
+                    parts.append(f"[dim]({' '.join(opt_parts)})[/dim]")
+            return " ".join(parts)
+
+        def _bm_color(key, val):
+            r = ref_ranges.get(key)
+            if not r:
+                return "white"
+            lo_opt, hi_opt, lo_norm, hi_norm = r
+            if lo_opt is not None and val < lo_opt:
+                return "red" if lo_norm is not None and val < lo_norm else "yellow"
+            if hi_opt is not None and val > hi_opt:
+                return "red" if hi_norm is not None and val > hi_norm else "yellow"
+            return "green"
+
         labels = [
             ("albumin", "Albumin", "g/L"), ("creatinine", "Creatinine", "umol/L"),
             ("glucose", "Glucose", "mmol/L"), ("crp", "CRP", "mg/dL"),
@@ -351,11 +405,14 @@ def report():
         ]
         btable = Table(show_header=False, border_style="dim", box=None, padding=(0, 2))
         btable.add_column("Name", style="cyan")
-        btable.add_column("Value", justify="right", style="white")
+        btable.add_column("Value", justify="right")
         btable.add_column("Unit", style="dim")
+        btable.add_column("Ref. Range", style="white")
         for k, name, unit in labels:
             if k in latest_bm and latest_bm[k] is not None:
-                btable.add_row(name, f"{latest_bm[k]}", unit)
+                color = _bm_color(k, latest_bm[k])
+                range_str = _fmt_range(ref_ranges.get(k, (None, None, None, None))) if k in ref_ranges else ""
+                btable.add_row(name, f"[{color}]{latest_bm[k]}[/{color}]", unit, range_str)
 
         if current and not current.get("skipped"):
             ac = "red" if current["age_acceleration"] > 0 else "green"
@@ -363,19 +420,23 @@ def report():
             kdm_val = current_models.get("KDM", {}).get("kdm_age")
             kdm_conf = current_models.get("KDM", {}).get("confidence")
             ext_val = current_models.get("Extended", {}).get("extended_age")
+            func_latest = get_functional_latest()
+            func_age = func_latest["functional_age"] if func_latest else None
             summary_parts = [
-                f"Chron.Age: [bold]{today_age:.1f}[/bold]",
-                f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold]",
+                f"Chron.Age: [bold]{today_age:.1f}[/bold] yrs",
+                f"PhenoAge: [bold]{current['phenoage']:.1f}[/bold] yrs",
                 f"Accel: [{ac}]{sgn}{current['age_acceleration']:.1f}[/{ac}]",
                 f"Mortality: {current['mortality_risk'] * 100:.1f}%",
             ]
             if kdm_val is not None:
-                kdm_label = f"KDM: [bold]{kdm_val:.1f}[/bold]"
+                kdm_label = f"KDM: [bold]{kdm_val:.1f}[/bold] yrs"
                 if kdm_conf is not None and kdm_conf < 1.0:
-                    kdm_label = f"KDM: [bold]{kdm_val:.1f}[/bold] [yellow]⚠[/yellow]"
+                    kdm_label = f"KDM: [bold]{kdm_val:.1f}[/bold] yrs [yellow]⚠[/yellow]"
                 summary_parts.append(kdm_label)
             if ext_val is not None:
-                summary_parts.append(f"Ext: [bold]{ext_val:.1f}[/bold]")
+                summary_parts.append(f"Ext: [bold]{ext_val:.1f}[/bold] yrs")
+            if func_age is not None:
+                summary_parts.append(f"Func: [bold]{func_age:.1f}[/bold] yrs")
             summary = Panel.fit(
                 "  ".join(summary_parts),
                 title="[bold cyan]Today's Biological Age[/bold cyan]"
@@ -384,7 +445,7 @@ def report():
 
         console.print(Panel(
             btable,
-            title=f"[bold cyan]Latest Biomarkers ({latest['exam_date']})[/bold cyan]"
+            title="[bold cyan]Latest Biomarkers[/bold cyan]"
         ))
 
     if results:
@@ -395,9 +456,9 @@ def report():
         table.add_column("Date", style="cyan", width=11)
         table.add_column("Chrono", justify="right", width=6)
         table.add_column("Pheno", justify="right", width=5)
+        table.add_column("Accel", justify="right", width=5)
         table.add_column("KDM", justify="right", width=5)
         table.add_column("Ext", justify="right", width=5)
-        table.add_column("Accel", justify="right", width=5)
         table.add_column("Bar", no_wrap=True)
 
         def add_row(t, label, chron, pheno, accel, kdm_val=None, ext_val=None, kdm_confidence=None):
@@ -409,9 +470,9 @@ def report():
                 label,
                 f"{chron:.1f}",
                 f"{pheno:.1f}",
+                f"[{ac}]{as_}{accel:.1f}[/{ac}]",
                 kdm_str,
                 f"{ext_val:.1f}" if ext_val is not None else "[dim]-[/dim]",
-                f"[{ac}]{as_}{accel:.1f}[/{ac}]",
                 f"{cb} [magenta]{pheno:.1f}[/magenta]",
             )
 
